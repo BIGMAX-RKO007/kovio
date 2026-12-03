@@ -1,0 +1,3 @@
+[tools]
+# Minshop requires Node >= 22.12; pin to the 22 LTS line for this project.
+node = "22"
