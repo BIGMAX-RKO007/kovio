@@ -14,7 +14,7 @@
 	// Per-instance CLI deploys use scripts/provision-cf.sh, which renders an instance
 	// config from wrangler.template.jsonc (real ids) and restores this file after.
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "minshop",
+	"name": "kovioshop",
 	"main": "./src/worker.ts",
 	"compatibility_date": "2026-07-20",
 	"compatibility_flags": [
@@ -69,22 +69,18 @@
 			}
 		}
 	],
+	"kv_namespaces": [
+		{ "binding": "SESSION", "id": "3a927832a4744e3295602476edc4b32a" },
+		// Shared storage: images under key prefix `img/`, private deliverables under `dl/`.
+		// Single namespace keeps binding count down; the adapter enforces the prefixes.
+		{ "binding": "STORAGE", "id": "f908d85359a742d4b61798aaddb1a63a" }
+	],
 	"d1_databases": [
 		{
 			"binding": "DB",
-			"database_name": "minshop-db",
+			"database_name": "kovio-db",
+			"database_id": "f82855a2-65f8-4dfc-8cf7-87116cb4eb52",
 			"migrations_dir": "migrations"
-		}
-	],
-	"r2_buckets": [
-		{
-			"binding": "BUCKET",
-			"bucket_name": "minshop-images"
-		},
-		{
-			"binding": "FILES",
-			// Private deliverables: never enable r2.dev or attach a custom domain.
-			"bucket_name": "minshop-files"
 		}
 	],
 	// Optional integrations — uncomment + redeploy to enable (see README → Search,

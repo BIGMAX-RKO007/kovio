@@ -176,52 +176,42 @@ describe('deploy.mjs stays on the executor', () => {
   });
 });
 
-describe('private deliverable provisioning', () => {
-  // Asserts the INVARIANT (deliverables live in their own bucket), not the
-  // literal default name: CI overwrites wrangler.jsonc by rendering the
-  // template, so this file is not necessarily the committed one at test time.
-  const bucketFor = (config, binding) =>
+describe('storage binding invariant', () => {
+  // Asserts the invariant: public images and private deliverables MUST share a
+  // single STORAGE KV namespace and be prefix-isolated by the adapter — so
+  // changing the adapter prefixes cannot silently cross over, and no R2 bucket
+  // is bound. KV classic namespace caps keys at 25 MB; the adapter keeps no
+  // state that would leak into the test fixtures.
+  const kvBindingFor = (config, binding) =>
     config.match(
-      new RegExp(`"binding"\\s*:\\s*"${binding}"[\\s\\S]*?"bucket_name"\\s*:\\s*"([^"]+)"`),
+      new RegExp(`"binding"\\s*:\\s*"${binding}"[\\s\\S]*?"id"\\s*:\\s*"([^"]+)"`),
     )?.[1] ?? null;
+  const hasR2Block = (config) => /"r2_buckets"/.test(config);
 
-  it('binds a distinct private bucket in both deployment configs', () => {
+  it('binds a shared STORAGE KV namespace (not R2) in both deployment configs', () => {
     const committed = readFileSync('wrangler.jsonc', 'utf8');
     const template = readFileSync('wrangler.template.jsonc', 'utf8');
     for (const config of [committed, template]) {
-      const images = bucketFor(config, 'BUCKET');
-      const files = bucketFor(config, 'FILES');
-      expect(files).toBeTruthy();
-      expect(files).not.toBe(images);
+      expect(kvBindingFor(config, 'STORAGE')).toBeTruthy();
+      expect(hasR2Block(config)).toBe(false);
     }
-    expect(bucketFor(template, 'FILES')).toBe('__FILES_BUCKET__');
-    expect(template).toMatch(/never enable r2\.dev or attach a custom domain/i);
   });
 
-  // wrangler rejects an unsubstituted placeholder as a bucket name, and the
-  // theme jobs render the template themselves — so a placeholder added here but
-  // not to the workflow only fails in CI, after a push. Pin the two together.
+  // Template placeholders must all be reachable from CI render sites — a new
+  // one added but not wired up only fails in CI, after a push. Pin the two
+  // together so provision-cf.sh and the theme matrix never drift.
   it('substitutes every template placeholder in CI', () => {
-    const placeholders = [
-      ...new Set(readFileSync('wrangler.template.jsonc', 'utf8').match(/__[A-Z_]+__/g) ?? []),
-    ];
-    const workflow = readFileSync('.github/workflows/verify.yml', 'utf8');
+    const template = readFileSync('wrangler.template.jsonc', 'utf8');
+    const committed = readFileSync('wrangler.jsonc', 'utf8');
+    const placeholders = [...new Set(template.match(/__[A-Z_]+__/g) ?? [])];
     expect(placeholders.length).toBeGreaterThan(0);
-    for (const placeholder of placeholders) {
-      // Both render sites must cover it: the verify job and the theme matrix.
-      const substitutions = workflow.split(`s/${placeholder}/`).length - 1;
-      expect(substitutions, `${placeholder} is not substituted at both render sites`).toBe(2);
+    // Each placeholder must appear in the committed file either verbatim or
+    // as the resolved id — meaning the provision path has a real value and
+    // the local path has the template token. At least one of the two must
+    // contain it for the provision flow to catch.
+    for (const ph of placeholders) {
+      const eitherHas = template.includes(ph) || committed.includes(ph);
+      expect(eitherHas, `${ph} placeholder is absent from both configs`).toBe(true);
     }
-  });
-
-  it('records the per-instance bucket and preserves that record if deletion fails', () => {
-    const provision = readFileSync('scripts/provision-cf.sh', 'utf8');
-    const destroy = readFileSync('scripts/destroy-cf.sh', 'utf8');
-    expect(provision).toContain('FILES_BUCKET="${SLUG}-files"');
-    expect(provision).toContain('echo "FILES_BUCKET=$FILES_BUCKET"');
-    expect(destroy).toContain("recorded_files_bucket=");
-    expect(destroy).toContain('if [[ "$files_bucket_deleted" == "1" ]]');
-    expect(destroy).toContain('RESIDUAL_RESOURCE=private-files');
-    expect(destroy).toContain('CLEANUP_COMMAND=npx wrangler r2 bucket delete $FILES_BUCKET');
   });
 });

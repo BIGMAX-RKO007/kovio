@@ -5,6 +5,22 @@ export const prerender = false;
 
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 
+/** Content-Type fallback when KV metadata is missing (e.g. CLI uploads). */
+const EXT_MIME: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.avif': 'image/avif',
+};
+function mimeFromKey(key: string): string | null {
+  const dot = key.lastIndexOf('.');
+  if (dot < 0) return null;
+  return EXT_MIME[key.slice(dot).toLowerCase()] ?? null;
+}
+
 // Serves product images from object storage (keys can contain slashes, hence the
 // rest param). Keys are unique per upload, so responses are immutable.
 //
@@ -28,9 +44,15 @@ export const GET: APIRoute = async ({ params, request, locals }) => {
   const obj = await getStorage().get(key);
   if (!obj) return new Response('Not found', { status: 404 });
 
+  // Prefer KV-stored metadata, fall back to key extension (covers CLI uploads).
+  const contentType =
+    obj.contentType && obj.contentType !== 'application/octet-stream'
+      ? obj.contentType
+      : mimeFromKey(key) ?? 'application/octet-stream';
+
   const response = new Response(obj.body, {
     headers: {
-      'content-type': obj.contentType,
+      'content-type': contentType,
       'cache-control': IMMUTABLE,
     },
   });
