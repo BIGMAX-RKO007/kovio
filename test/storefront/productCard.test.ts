@@ -6,7 +6,10 @@ import {
   buildProductCard,
   type ProductCardOptions,
 } from '../../src/features/storefront/productCard';
+import { createTranslator } from '../../src/i18n/ui';
 import type { Product } from '../../src/features/products/db';
+
+const t = createTranslator('en');
 
 const product = (overrides: Partial<Product> = {}): Product => ({
   id: 42,
@@ -34,13 +37,13 @@ const product = (overrides: Partial<Product> = {}): Product => ({
 /** Currency is a required option: the builder is pure, so it cannot read the
  *  store config to guess one. Tests state it once here. */
 const cardFor = (p: Product, options: Partial<ProductCardOptions> = {}) =>
-  buildProductCard(p, { currency: 'usd', ...options });
+  buildProductCard(p, { locale: 'en', currency: 'usd', ...options });
 
 const render = async (component: unknown, model: unknown) => {
   const container = await AstroContainer.create();
   // No request, no locals. If either template or StoreImage ever needs them,
   // this call is where the contract breaks.
-  return container.renderToString(component as never, { props: { card: model } });
+  return container.renderToString(component as never, { props: { card: model, t } });
 };
 
 describe('buildProductCard', () => {
@@ -102,13 +105,17 @@ describe('buildProductCard', () => {
     expect(lcp.src).toContain('width=768');
     expect(lcp.priority).toBe(true);
   });
+
+  it('builds the product URL in the requested locale', () => {
+    expect(cardFor(product(), { locale: 'fr' }).href).toBe('/fr/products/sample-tee');
+  });
 });
 
 describe('the store-owned product card', () => {
   it('renders from props alone', async () => {
     const html = await render(ProductCard, cardFor(product()));
 
-    expect(html).toContain('href="/products/sample-tee"');
+    expect(html).toContain('href="/en/products/sample-tee"');
     expect(html).toContain('Sample Tee');
     expect(html).toContain('$24.00');
   });
@@ -154,7 +161,7 @@ describe('an independently authored card', () => {
 
     expect(html).toContain('<figure>');
     expect(html).toContain('Sold out');
-    expect(html).toContain('href="/products/sample-tee"');
+    expect(html).toContain('href="/en/products/sample-tee"');
     // Structurally different from the default, which is the point.
     expect(html).not.toContain('reveal group');
   });

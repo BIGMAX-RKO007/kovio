@@ -5,12 +5,16 @@ import Footer from '#theme/Footer.astro';
 import AltHeader from './fixtures/shell/AltHeader.astro';
 import StoreNav from '../../src/features/storefront/controls/StoreNav.astro';
 import { buildShellModel, type ShellInput } from '../../src/features/storefront/shell';
+import { createTranslator } from '../../src/i18n/ui';
 import type { MenuItem } from '../../src/features/navigation/db';
+
+const t = createTranslator('en');
 
 const menuItem = (text: string, href: string): MenuItem =>
   ({ text, href, available: true }) as MenuItem;
 
 const input = (overrides: Partial<ShellInput> = {}): ShellInput => ({
+  locale: 'en',
   storeName: 'My Shop',
   logoImageKey: null,
   imageBaseUrl: '',
@@ -37,7 +41,7 @@ const render = async (component: unknown, model: unknown) => {
   const container = await AstroContainer.create();
   // No request, no locals: the shell renders on checkout and the pay page, so
   // it must never depend on anything the model does not carry.
-  return container.renderToString(component as never, { props: { model } });
+  return container.renderToString(component as never, { props: { model, t } });
 };
 
 describe('buildShellModel', () => {
@@ -68,6 +72,37 @@ describe('buildShellModel', () => {
     const model = buildShellModel(input({ announcement: 'Sale', announcementHref: '' }));
 
     expect(model.announcement?.href).toBeNull();
+  });
+
+  it('builds final localized destinations without rewriting external links', () => {
+    const model = buildShellModel(
+      input({
+        locale: 'fr',
+        announcement: 'Sale',
+        announcementHref: '/en/products?sort=price',
+        headerItems: [
+          menuItem('About', '/pages/about'),
+          menuItem('Contact', '/de/pages/contact'),
+          menuItem('External', 'https://example.com/sale'),
+          menuItem('Protocol relative', '//example.com/sale'),
+          menuItem('Anchor', '#story'),
+        ],
+        accountsEnabled: true,
+      }),
+    );
+
+    expect(model.homeHref).toBe('/fr');
+    expect(model.announcement?.href).toBe('/fr/products?sort=price');
+    expect(model.search.action).toBe('/fr/search');
+    expect(model.cart.href).toBe('/fr/cart');
+    expect(model.account.href).toBe('/fr/account');
+    expect(model.headerLinks.map((link) => link.href)).toEqual([
+      '/fr/pages/about',
+      '/fr/pages/contact',
+      'https://example.com/sale',
+      '//example.com/sale',
+      '#story',
+    ]);
   });
 });
 
@@ -112,6 +147,7 @@ describe('the store-owned header', () => {
     const html = await container.renderToString(StoreNav as never, {
       props: {
         links: [{ text: 'About', href: '/pages/about' }],
+        t,
         class: 'custom-inline',
         disclosureClass: 'custom-disclosure',
       },
@@ -147,14 +183,14 @@ describe('the store-owned header', () => {
     expect(html).not.toContain('type="checkbox"');
     // Both the inline row and the disclosure list the link, so it is reachable
     // at every width even with scripts blocked.
-    expect(html.match(/href="\/pages\/about"/g)?.length).toBe(2);
+    expect(html.match(/href="\/en\/pages\/about"/g)?.length).toBe(2);
   });
 
   it('keeps the search form a real GET form with the q field', async () => {
     const html = await render(Header, buildShellModel(input({ searchQuery: 'tee' })));
 
     expect(html).toContain('method="GET"');
-    expect(html).toContain('action="/search"');
+    expect(html).toContain('action="/en/search"');
     expect(html).toContain('name="q"');
     expect(html).toContain('value="tee"');
     expect(html).toContain('role="search"');
@@ -169,7 +205,7 @@ describe('the store-owned header', () => {
     );
 
     expect(plain).toContain('Sale');
-    expect(linked).toContain('href="/products"');
+    expect(linked).toContain('href="/en/products"');
   });
 
   it('renders the account destination when accounts are on', async () => {
@@ -178,8 +214,8 @@ describe('the store-owned header', () => {
     const off = await render(Header, buildShellModel(input({ accountsEnabled: false })));
     const on = await render(Header, buildShellModel(input({ accountsEnabled: true })));
 
-    expect(off).not.toContain('href="/account"');
-    expect(on).toContain('href="/account"');
+    expect(off).not.toContain('href="/en/account"');
+    expect(on).toContain('href="/en/account"');
   });
 
   it('keeps every destination reachable with all of them enabled at once', async () => {
@@ -194,16 +230,14 @@ describe('the store-owned header', () => {
       ),
     );
 
-    for (const href of ['/account', '/cart', '/pages/about']) {
+    for (const href of ['/en/account', '/en/cart', '/en/pages/about']) {
       expect(html).toContain(`href="${href}"`);
     }
     // Search is REACHABLE, not necessarily a link. The default hides its input
     // below `sm` and adds a link for small screens; a design with an
     // always-visible field satisfies the same contract through the form action
     // alone. Asserting the link would have pinned the default's composition.
-    expect(html).toMatch(/(href|action)="\/search"/);
-    {
-    }
+    expect(html).toMatch(/(href|action)="\/en\/search"/);
   });
 
   it('gives every navigation landmark a non-empty accessible name', async () => {
@@ -225,7 +259,7 @@ describe('the store-owned footer', () => {
     );
 
     expect(html).toContain('My Shop');
-    expect(html).toContain('href="/pages/privacy"');
+    expect(html).toContain('href="/en/pages/privacy"');
     // Labelled, but the label itself belongs to the design.
     expect(navCount(html)).toBe(1);
     expect(labelledNavs(html).length).toBe(1);

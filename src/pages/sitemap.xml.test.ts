@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sitemapLocs } from './sitemap.xml';
+import { sitemapLocs, localizedSitemapLocs } from './sitemap.xml';
 
 const origin = 'https://shop.example';
 const data = {
@@ -37,5 +37,36 @@ describe('sitemapLocs', () => {
       const locs = sitemapLocs(origin, home, data);
       expect(new Set(locs).size).toBe(locs.length);
     }
+  });
+});
+
+describe('localizedSitemapLocs', () => {
+  const base = sitemapLocs(origin, null, data);
+
+  it('emits every live locale for each base URL', () => {
+    const locs = localizedSitemapLocs(base, origin);
+    expect(locs).toContain(`${origin}/ja/products/beanie`);
+    expect(locs).toContain(`${origin}/en/products/beanie`);
+    expect(locs).toContain(`${origin}/fr/products/beanie`);
+    expect(locs).toContain(`${origin}/pt-BR/products/beanie`);
+    expect(locs).toHaveLength(base.length * 7);
+  });
+
+  it('prefixes the catalog root correctly', () => {
+    const locs = localizedSitemapLocs(base, origin);
+    expect(locs).toContain(`${origin}/ja`);
+    expect(locs).toContain(`${origin}/en`);
+    expect(locs).not.toContain(`${origin}/ja/`);
+  });
+
+  it('preserves query strings', () => {
+    const locs = localizedSitemapLocs([`${origin}/search?q=tee`], origin);
+    expect(locs).toContain(`${origin}/ja/search?q=tee`);
+    expect(locs).toContain(`${origin}/fr/search?q=tee`);
+  });
+
+  it('never emits a duplicate URL across locales', () => {
+    const locs = localizedSitemapLocs(base, origin);
+    expect(new Set(locs).size).toBe(locs.length);
   });
 });

@@ -1,6 +1,9 @@
 ---
 export const prerender = false;
 import Layout from '../layouts/Layout.astro';
+import { DEFAULT_LOCALE } from '../i18n/config';
+import { localizedPath } from '../i18n/url';
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
 
 // Reached from the cart when a buyer taps a payment method that isn't configured
 // yet. It's owner-facing setup help — how to turn that rail on — so the store can
@@ -48,7 +51,7 @@ const guide = GUIDES[method] ?? null;
 
 <Layout title="Set up payments" description="How to enable a payment method.">
   <div class="mx-auto max-w-xl py-8">
-    <a href="/cart" class="text-xs uppercase tracking-widest text-faint hover:text-brand">
+    <a href={localizedPath(locale, '/cart')} class="text-xs uppercase tracking-widest text-faint hover:text-brand">
       &larr; Back to cart
     </a>
 

@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import ContentPage from '#theme/ContentPage.astro';
 import AltContentPage from './fixtures/content-page/AltContentPage.astro';
+import { createTranslator } from '../../src/i18n/ui';
 import type { ContentPageModel } from '../../src/features/storefront/models';
+
+const t = createTranslator('en');
 
 const model = (overrides: Partial<ContentPageModel> = {}): ContentPageModel => ({
   title: 'About',
@@ -14,7 +17,7 @@ const model = (overrides: Partial<ContentPageModel> = {}): ContentPageModel => (
 
 const render = async (component: unknown, value: ContentPageModel) => {
   const container = await AstroContainer.create();
-  return container.renderToString(component as never, { props: { model: value } });
+  return container.renderToString(component as never, { props: { model: value, t } });
 };
 
 describe('the store-owned content page', () => {

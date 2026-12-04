@@ -1,9 +1,10 @@
 ---
-import type { StorefrontShellModel } from '../../features/storefront/models';
+import type { StorefrontShellModel, Translator } from '../../features/storefront/models';
 import StoreNav from '../../features/storefront/controls/StoreNav.astro';
 import StoreSearch from '../../features/storefront/controls/StoreSearch.astro';
 import StoreCartControl from '../../features/storefront/controls/StoreCartControl.astro';
 import StoreAccountControl from '../../features/storefront/controls/StoreAccountControl.astro';
+const t = Astro.props.t;
 
 /**
  * STORE-OWNED. Edit freely — this file belongs to your store.
@@ -15,6 +16,7 @@ import StoreAccountControl from '../../features/storefront/controls/StoreAccount
  * See CUSTOMIZING.md for the full contract.
  */
 interface Props {
+  t: Translator;
   model: StorefrontShellModel;
 }
 
@@ -43,7 +45,7 @@ const { model } = Astro.props;
 
 <header class="sticky top-0 z-20 border-b border-line bg-paper/85 backdrop-blur">
   <div class="mx-auto flex max-w-6xl items-center gap-6 px-6 py-5">
-    <a href="/" aria-label={model.storeName} class="font-serif text-2xl tracking-tight">
+    <a href={model.homeHref} aria-label={model.storeName} class="font-serif text-2xl tracking-tight">
       {
         model.logo ? (
           /* Not lazy: the header logo is above the fold on every page. The
@@ -55,7 +57,7 @@ const { model } = Astro.props;
         )
       }
     </a>
-    <StoreSearch
+    <StoreSearch t={t}
       action={model.search.action}
       query={model.search.query}
       class="ml-auto hidden flex-1 justify-end sm:flex"
@@ -67,14 +69,14 @@ const { model } = Astro.props;
         shrink stops at this level and the row grows past the viewport —
         putting min-w-0 only on the links themselves is not enough. */}
     <nav
-      aria-label="Primary"
+      aria-label={t('store.nav.primary')}
       class="ml-auto flex min-w-0 items-center gap-4 text-xs uppercase tracking-widest text-muted sm:gap-6"
     >
-      <StoreNav links={model.headerLinks} />
+      <StoreNav t={t} links={model.headerLinks} />
       {/* Search input is desktop-only; give mobile a link to the search page. */}
-      <a href={model.search.action} class="hover:text-brand sm:hidden">Search</a>
-      {model.cart.enabled && <StoreCartControl href={model.cart.href} />}
-      {model.account.enabled && <StoreAccountControl href={model.account.href} />}
+      <a href={model.search.action} class="hover:text-brand sm:hidden">{t('store.nav.search')}</a>
+      {model.cart.enabled && <StoreCartControl t={t} href={model.cart.href} />}
+      {model.account.enabled && <StoreAccountControl t={t} href={model.account.href} />}
     </nav>
   </div>
 </header>

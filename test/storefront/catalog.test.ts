@@ -1,11 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { experimental_AstroContainer as AstroContainer } from 'astro/container';
+import type { D1Database } from '@cloudflare/workers-types';
 import Catalog from '#theme/Catalog.astro';
 import AltCatalog from './fixtures/catalog/AltCatalog.astro';
-import { buildPaginationModel, buildSortModel } from '../../src/features/storefront/catalog';
+import {
+  buildPaginationModel,
+  buildSortModel,
+  loadCatalogPage,
+} from '../../src/features/storefront/catalog';
 import { buildProductCard } from '../../src/features/storefront/productCard';
+import { createTranslator } from '../../src/i18n/ui';
 import type { CatalogPageModel } from '../../src/features/storefront/models';
 import type { Product } from '../../src/features/products/db';
+import type { Category } from '../../src/features/categories/db';
+
+const t = createTranslator('en');
 
 const product = (n: number, overrides: Partial<Product> = {}): Product => ({
   id: n,
@@ -30,20 +39,39 @@ const product = (n: number, overrides: Partial<Product> = {}): Product => ({
   ...overrides,
 });
 
+const catalogRows = {
+  products: [] as Product[],
+  categories: [] as Category[],
+  total: 0,
+};
+
+vi.mock('../../src/features/products/db', () => ({
+  listProducts: vi.fn(async () => catalogRows.products),
+  countProducts: vi.fn(async () => catalogRows.total),
+}));
+vi.mock('../../src/features/categories/db', () => ({
+  listCategories: vi.fn(async () => catalogRows.categories),
+  childrenOf: vi.fn((categories: Category[], parentId: number | null) =>
+    categories.filter((category) => category.parent_id === parentId),
+  ),
+}));
+
 const model = (overrides: Partial<CatalogPageModel> = {}): CatalogPageModel => ({
   eyebrow: 'Shop',
   heading: 'All products',
-  categories: [{ text: 'Apparel', href: '/categories/apparel' }],
+  categories: [{ text: 'Apparel', href: '/en/categories/apparel' }],
   // Mirrors the loader: only the first card is the page's likely LCP image.
-  products: [product(1), product(2)].map((p, i) => buildProductCard(p, { currency: 'usd', priority: i === 0 })),
-  sort: buildSortModel('/products', 'newest', 'desc'),
-  pagination: buildPaginationModel('/products', 1, 3, 'newest', 'desc'),
+  products: [product(1), product(2)].map((p, i) =>
+    buildProductCard(p, { locale: 'en', currency: 'usd', priority: i === 0 }),
+  ),
+  sort: buildSortModel('/en/products', 'newest', 'desc'),
+  pagination: buildPaginationModel('/en/products', 1, 3, 'newest', 'desc'),
   ...overrides,
 });
 
 const render = async (component: unknown, value: CatalogPageModel) => {
   const container = await AstroContainer.create();
-  return container.renderToString(component as never, { props: { model: value } });
+  return container.renderToString(component as never, { props: { model: value, t } });
 };
 
 describe('buildSortModel', () => {
@@ -87,6 +115,12 @@ describe('buildSortModel', () => {
       expect(option.href.startsWith('/categories/apparel')).toBe(true);
     }
   });
+
+  it('preserves the locale prefix on every sort link', () => {
+    for (const option of buildSortModel('/fr/products', 'newest', 'desc').options) {
+      expect(option.href.startsWith('/fr/products?')).toBe(true);
+    }
+  });
 });
 
 describe('buildPaginationModel', () => {
@@ -112,6 +146,14 @@ describe('buildPaginationModel', () => {
     expect(nextHref).toContain('page=2');
   });
 
+  it('preserves the locale prefix across pagination', () => {
+    const pagination = buildPaginationModel('/fr/categories/apparel', 2, 5, 'price', 'asc');
+
+    expect(pagination.prevHref).toBe('/fr/categories/apparel?sort=price&dir=asc');
+    expect(pagination.nextHref).toBe('/fr/categories/apparel?sort=price&dir=asc&page=3');
+    expect(pagination.items.every((item) => item.href?.startsWith('/fr/') ?? true)).toBe(true);
+  });
+
   it('elides the middle of a long series', () => {
     const { items } = buildPaginationModel('/products', 10, 20, 'newest', 'desc');
     const pages = items.map((item) => item.page);
@@ -123,12 +165,46 @@ describe('buildPaginationModel', () => {
 });
 
 describe('the store-owned catalog', () => {
+  it('loads localized category, card, sort, and pagination URLs', async () => {
+    catalogRows.products = [product(1)];
+    catalogRows.categories = [
+      {
+        id: 3,
+        name: 'Apparel',
+        slug: 'apparel',
+        parent_id: null,
+        public_id: 'cat_aaaaaaaaaa',
+        created_at: '2026-01-01T00:00:00Z',
+      },
+    ];
+    catalogRows.total = 49;
+
+    const loaded = await loadCatalogPage({} as D1Database, {
+      locale: 'fr',
+      base: '/fr/products',
+      searchParams: new URLSearchParams('sort=price&dir=asc'),
+      responseHeaders: new Headers(),
+      imageBaseUrl: '',
+      delivery: undefined,
+      currency: 'usd',
+      eyebrow: 'Shop',
+      heading: 'All products',
+    });
+
+    expect(loaded.categories[0].href).toBe('/fr/categories/apparel');
+    expect(loaded.products[0].href).toBe('/fr/products/item-1');
+    expect(loaded.sort.options.every((option) => option.href.startsWith('/fr/products?'))).toBe(
+      true,
+    );
+    expect(loaded.pagination.nextHref).toBe('/fr/products?sort=price&dir=asc&page=2');
+  });
+
   it('renders headings, categories, and cards', async () => {
     const html = await render(Catalog, model());
 
     expect(html).toContain('All products');
-    expect(html).toContain('href="/categories/apparel"');
-    expect(html).toContain('href="/products/item-1"');
+    expect(html).toContain('href="/en/categories/apparel"');
+    expect(html).toContain('href="/en/products/item-1"');
     expect(html).toContain('$10.01');
   });
 
@@ -139,7 +215,7 @@ describe('the store-owned catalog', () => {
     const html = await render(Catalog, model({ products: [] }));
     const status = html.match(/<[^>]*role="status"[^>]*>([\s\S]*?)<\//);
 
-    expect(html).not.toContain('href="/products/');
+    expect(html).not.toContain('href="/en/products/');
     expect(status).not.toBeNull();
     expect(status?.[1].trim().length).toBeGreaterThan(0);
   });

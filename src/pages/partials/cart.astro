@@ -4,6 +4,9 @@ import { formatPrice } from '../../config';
 import { readCart, resolveCart, cartCount } from '../../features/cart/cart';
 import ProductImage from '../../features/products/ProductImage.astro';
 import { getSetting } from '../../features/settings/db';
+import { DEFAULT_LOCALE } from '../../i18n/config';
+import { localizedPath } from '../../i18n/url';
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
 
 // Astro partial: renders ONLY this fragment (no surrounding document), so the
 // cart drawer can fetch and inject it. Server-rendered, so pricing/stock still
@@ -31,7 +34,7 @@ const count = cartCount(cart);
         <ul class="divide-y divide-line">
           {lines.map((l) => (
             <li class="flex gap-4 py-4">
-              <a href={`/products/${l.product.slug}`} class="shrink-0">
+              <a href={localizedPath(locale, `/products/${l.product.slug}`)} class="shrink-0">
                 <ProductImage
                   imageKey={l.product.image_key}
                   alt=""
@@ -43,7 +46,7 @@ const count = cartCount(cart);
                 />
               </a>
               <div class="flex flex-1 flex-col">
-                <a href={`/products/${l.product.slug}`} class="text-sm leading-snug hover:text-brand">
+                <a href={localizedPath(locale, `/products/${l.product.slug}`)} class="text-sm leading-snug hover:text-brand">
                   {l.product.name}
                 </a>
                 {(l.variant || l.extras.length > 0) && (
@@ -97,13 +100,13 @@ const count = cartCount(cart);
             <span class="text-lg tabular-nums">{formatPrice(subtotalCents)}</span>
           </div>
           <a
-            href="/express"
+            href={localizedPath(locale, '/express')}
             class="mt-4 block w-full rounded-md bg-brand px-6 py-3 text-center text-sm font-medium uppercase tracking-wider text-on-brand hover:bg-brand-hover"
           >
             Checkout
           </a>
           <a
-            href="/cart"
+            href={localizedPath(locale, '/cart')}
             class="mt-3 block text-center text-xs uppercase tracking-widest text-faint hover:text-brand"
           >
             View full cart

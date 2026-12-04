@@ -32,6 +32,8 @@ const rows = {
   variants: [] as Array<Record<string, unknown>>,
   extras: [] as Array<Record<string, unknown>>,
   images: [] as Array<Record<string, unknown>>,
+  categories: [] as Array<Record<string, unknown>>,
+  related: [] as Array<Record<string, unknown>>,
 };
 
 vi.mock('../../src/features/products/db', () => ({
@@ -43,8 +45,8 @@ vi.mock('../../src/features/products/variants', () => ({
   listExtras: vi.fn(async () => rows.extras),
 }));
 vi.mock('../../src/features/categories/db', () => ({
-  categoriesForProduct: vi.fn(async () => []),
-  relatedProducts: vi.fn(async () => []),
+  categoriesForProduct: vi.fn(async () => rows.categories),
+  relatedProducts: vi.fn(async () => rows.related),
 }));
 vi.mock('../../src/features/search', () => ({
   getRelatedStored: vi.fn(async () => []),
@@ -56,8 +58,9 @@ vi.mock('../../src/features/payments', () => ({
 
 const { loadProductDetail } = await import('../../src/features/storefront/productDetail');
 
-const load = () =>
+const load = (locale: 'en' | 'fr' = 'en') =>
   loadProductDetail({} as D1Database, {
+    locale,
     slug: 'sample-tee',
     searchParams: new URLSearchParams(),
     settings: undefined,
@@ -65,7 +68,7 @@ const load = () =>
     delivery: undefined,
     currency: 'usd',
     origin: 'https://shop.example.com',
-    pathname: '/products/sample-tee',
+    pathname: `/${locale}/products/sample-tee`,
   });
 
 const variant = (overrides: Record<string, unknown> = {}) => ({
@@ -105,6 +108,8 @@ beforeEach(() => {
   rows.variants = [];
   rows.extras = [];
   rows.images = [];
+  rows.categories = [];
+  rows.related = [];
 });
 
 describe('loadProductDetail public-ID policy', () => {
@@ -122,6 +127,38 @@ describe('loadProductDetail public-ID policy', () => {
     expect(loaded.purchase.variants[0].id).toBe('var_aaaaaaaaaa');
     expect(loaded.purchase.extras[0].id).toBe('xtra_cccccccccc');
     expect(loaded.model.images[0].anchor).toBe('pimg_dddddddddd');
+  });
+
+  it('localizes storefront destinations while keeping the cart API unprefixed', async () => {
+    rows.categories = [
+      {
+        id: 3,
+        name: 'Apparel',
+        slug: 'apparel',
+        parent_id: null,
+        public_id: 'cat_aaaaaaaaaa',
+        created_at: '2026-01-01T00:00:00Z',
+      },
+    ];
+    rows.related = [
+      {
+        ...rows.product,
+        id: 43,
+        public_id: 'prod_related01',
+        name: 'Related Tee',
+        slug: 'related-tee',
+      },
+    ];
+
+    const loaded = await load('fr');
+
+    expect(loaded.status).toBe('ok');
+    if (loaded.status !== 'ok') return;
+    expect(loaded.model.categories[0].href).toBe('/fr/categories/apparel');
+    expect(loaded.model.related[0].href).toBe('/fr/products/related-tee');
+    expect(loaded.model.backHref).toBe('/fr');
+    expect(loaded.purchase.expressAction).toBe('/fr/express');
+    expect(loaded.purchase.cartAction).toBe('/api/cart');
   });
 
   it('refuses a product without a public ID', async () => {

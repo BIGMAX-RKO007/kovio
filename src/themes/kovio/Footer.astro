@@ -1,5 +1,6 @@
 ---
-import type { StorefrontShellModel } from '../../features/storefront/models';
+import type { StorefrontShellModel, Translator } from '../../features/storefront/models';
+const t = Astro.props.t;
 
 /**
  * STORE-OWNED. Edit freely — this file belongs to your store.
@@ -9,6 +10,7 @@ import type { StorefrontShellModel } from '../../features/storefront/models';
  * link. Like the header, this renders on every page.
  */
 interface Props {
+  t: Translator;
   model: StorefrontShellModel;
 }
 
@@ -22,7 +24,7 @@ const { model } = Astro.props;
     <span>&copy; {model.storeName}</span>
     {
       model.footerLinks.length > 0 && (
-        <nav aria-label="Footer" class="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <nav aria-label={t('store.footer.label')} class="flex flex-wrap items-center gap-x-6 gap-y-3">
           {model.footerLinks.map((link) => (
             <a href={link.href} class="hover:text-brand">
               {link.text}

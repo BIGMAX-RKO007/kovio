@@ -1,4 +1,8 @@
 ---
+import { createTranslator } from '../../i18n/ui';
+import { DEFAULT_LOCALE } from '../../i18n/config';
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = createTranslator(locale);
 import { env } from 'cloudflare:workers';
 import Catalog from '#theme/Catalog.astro';
 import { loadCatalogPage } from '../storefront/catalog';
@@ -20,9 +24,10 @@ interface Props {
   heading?: string;
 }
 
-const { eyebrow = 'Shop', heading = 'All products' } = Astro.props;
+const { eyebrow = t('store.catalog.shop'), heading = t('store.catalog.all_products') } = Astro.props;
 
 const model = await loadCatalogPage(env.DB, {
+  locale,
   base: Astro.url.pathname,
   searchParams: Astro.url.searchParams,
   responseHeaders: Astro.response.headers,
@@ -34,4 +39,4 @@ const model = await loadCatalogPage(env.DB, {
 });
 ---
 
-<Catalog model={model} />
+<Catalog model={model} t={t} />

@@ -5,6 +5,59 @@
 
 ---
 
+## 2026-12-04 · 第 06 次更新（i18n 七语言 + 站内链接本地化 + SEO 收尾）
+
+### 原因
+店面只有日文，且站内链接靠 middleware 302 加语言前缀，每跳一次多一次请求；搜索引擎和 LLM 只看得到默认语言，其他语言版本不可发现。
+
+### 内容
+- **i18n 主体**：新增 `ja/en/fr/de/it/es/pt-BR` 七语言，默认 `ja`，全站 `/{locale}/...` 前缀；`src/i18n/` 为唯一事实来源（config / url / ui / seo / resolve），180 条 UI 文案已翻译
+- **路由迁移**：storefront 页面从 `src/pages/` 移到 `src/pages/[lang]/`，middleware 对无前缀入口 302 到默认/首选语言，并对带前缀路径剥离语言段后再做缓存、限流与表单来源判断
+- **站内链接本地化**：model builder（shell / productCard / catalog / productDetail）直接生成带 locale 的最终 URL；页面级链接、分页、登录回跳、支付 success/cancel 同步本地化；`/api`、`/admin`、`/payment-setup`、资源路径保持无前缀；新增 `localizedHref` 处理可能已有前缀或外链的动态 href
+- **主题边界**：四套主题 + controls 全部通过 props/model 接收 `t` 和最终 URL，不读 `Astro.locals`、不自行拼接
+- **SEO 收尾**：`sitemap.xml` 与 `llms.txt` 输出所有语言版本的内容 URL（API 端点保持无前缀）；`Layout.astro` 接线 `hreflangLinks`，每页 `<head>` 输出 7 语言 + `x-default` alternate 链接
+- **测试**：新增 `src/middleware.test.ts` 覆盖带前缀路由的缓存/限流/支付策略；更新 storefront 与 sitemap 测试断言
+
+### 结果
+- `astro check`：0 errors
+- 主题边界检查（`node scripts/check-themes.mjs`）：通过
+- 全量测试：920/920 通过
+- `astro build`：成功
+- 运行时冒烟：`/fr/products`、商品详情、`/de/search`、`/fr/cart` 无漏加前缀链接；登录回跳保留 `/es`；旧商品路径 301 保留 `/it`；`/api/checkout` 空购物车返回 `/fr/cart`
+- 未提交 git
+
+---
+
+## 2026-12-04 · 第 05 次更新（单任务执行循环）
+
+### 原因
+todolist 还有 15 个模块待开发，需要把今天总结的协作流程固化为每个任务都执行的动作，而不只是原则条款。
+
+### 内容
+- `AGENTS.md` 新增「单任务执行循环」6 步：定题 → 摸现状 → 拆分（脚本/L1/local-code/云端）→ 小步实施 → 验收 → 收口
+
+### 结果
+- 后续每个 todolist 任务都有统一起点（先出范围与验收标准）和统一终点（verify 绿 + UPDATE.md + todolist 状态）
+- 仅文档变更，未运行 `npm run verify`
+
+---
+
+## 2026-12-04 · 第 04 次更新（跨会话 AI 协作规则）
+
+### 原因
+ai-hub 会话中确定的任务分层、本地模型选择与验收规则不会完整自动继承到其他会话；Kovio 开发需要稳定的项目级规则入口，避免依赖临时对话记忆。
+
+### 内容
+- 在 `AGENTS.md` 新增“AI 协作规则（跨会话）”，要求开发前阅读 `../ai-hub/docs/02-routing-rules.md` 与 `03-model-capability.md`
+- 明确云端 agent、L0 脚本、L1/L2 本地模型的职责边界；编码默认 `local-code`（gemma4），行为保持型重构和跨文件改造由云端 agent 负责
+- 要求本地模型产出必须经过确定性验收，稳定经验回写文档，不只留在会话中
+
+### 结果
+- Kovio 新会话可通过项目 `AGENTS.md` 获得统一协作规则与 ai-hub 文档入口
+- 本次仅修改协作文档，无代码行为变更，未运行 `npm run verify`
+
+---
+
 ## 2026-12-03 · 第 03 次更新
 
 ### 原因

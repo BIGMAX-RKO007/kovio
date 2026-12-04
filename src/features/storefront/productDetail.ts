@@ -12,6 +12,8 @@ import { catalogPath } from '../settings/home';
 import { formatMoney, toMajorUnits, currencyDecimals } from '../../money';
 import { requirePublicId } from '../catalog/serialize';
 import { buildProductCard } from './productCard';
+import { localizedPath } from '../../i18n/url';
+import type { Locale } from '../../i18n/config';
 import type {
   ProductDetailModel,
   ProductPurchaseModel,
@@ -53,6 +55,7 @@ export type LoadedProductDetail =
     };
 
 export interface ProductDetailOptions {
+  locale: Locale;
   slug: string | undefined;
   searchParams: URLSearchParams;
   settings: StoreSettings | undefined;
@@ -213,25 +216,26 @@ export async function loadProductDetail(
       digitalDelivery: Boolean(product.file_key),
       categories: categories.map((category) => ({
         text: category.name,
-        href: `/categories/${category.slug}`,
+        href: localizedPath(options.locale, `/categories/${category.slug}`),
       })),
       images,
       heroImage: heroImage(product, options),
       related: related.map((candidate) =>
         buildProductCard(candidate, {
+          locale: options.locale,
           baseUrl: options.imageBaseUrl,
           delivery: options.delivery,
           currency: options.currency,
           sizes: RELATED_CARD_SIZES,
         }),
       ),
-      backHref: catalogPath(options.settings?.homePage),
+      backHref: localizedPath(options.locale, catalogPath(options.settings?.homePage)),
       error: options.searchParams.get('error'),
     },
     purchase: {
       productId: requirePublicId(product.public_id, product.id, 'product'),
       cartAction: '/api/cart',
-      expressAction: '/express',
+      expressAction: localizedPath(options.locale, '/express'),
       hasOptions: hasVariants || extras.length > 0,
       soldOut,
       showAddToCart: cartEnabled,

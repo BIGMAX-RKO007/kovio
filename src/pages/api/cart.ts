@@ -6,6 +6,8 @@ import { getProductByPublicId } from '../../features/products/db';
 import { listVariants, getExtrasByPublicIds } from '../../features/products/variants';
 import { parsePublicId } from '../../features/ids/publicId.ts';
 import { getStoreSettings } from '../../features/settings/db';
+import { resolveLocale } from '../../i18n/resolve';
+import { localizedPath } from '../../i18n/url';
 
 export const prerender = false;
 
@@ -15,15 +17,16 @@ export const prerender = false;
 // the line key. Numeric row IDs are never accepted.
 export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
   const form = await request.formData();
+  const locale = resolveLocale(request);
   const action = String(form.get('_action'));
   const cart = readCart(cookies);
   const partial = request.headers.get('x-partial') === '1';
   // Cart switched off in Settings → browse-only; refuse all cart mutations.
   if (!(await getStoreSettings(env.DB)).cartEnabled) {
-    return partial ? new Response(null, { status: 204 }) : redirect('/', 303);
+    return partial ? new Response(null, { status: 204 }) : redirect(localizedPath(locale, '/'), 303);
   }
   const done = () =>
-    partial ? new Response(null, { status: 204 }) : redirect('/cart', 303);
+    partial ? new Response(null, { status: 204 }) : redirect(localizedPath(locale, '/cart'), 303);
 
   // ── update / remove: operate on the exact line key ──────────────────────────
   if (action === 'update' || action === 'remove') {
@@ -56,7 +59,7 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
       if (partial) return new Response(null, { status: 204 });
       const label = product.variant_label || 'option';
       return redirect(
-        `/products/${product.slug}?error=${encodeURIComponent(`Please choose a ${label}.`)}`,
+        localizedPath(locale, `/products/${product.slug}?error=${encodeURIComponent(`Please choose a ${label}.`)}`),
         303,
       );
     }

@@ -41,6 +41,15 @@ const themeStamp = {
 
 export default defineConfig({
   output: 'server',
+  // i18n：全带语言前缀（/ja/...、/en/...），默认语言 ja。
+  // 路由物理目录在 src/pages/[lang]/；本配置负责 locale 识别基础。
+  i18n: {
+    locales: ['ja', 'en', 'fr', 'de', 'it', 'es', 'pt-BR'],
+    defaultLocale: 'ja',
+    routing: {
+      prefixDefaultLocale: true,
+    },
+  },
   integrations: [themeStamp],
   // Replaced by the equivalent middleware guard so the bearer-capability
   // /pay/otk_… form can support clients that omit Origin without weakening

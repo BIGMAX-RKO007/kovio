@@ -150,7 +150,7 @@ async function resolveLocal(specifier, fromFile) {
   ];
   for (const candidate of candidates) {
     try {
-      if ((await stat(candidate)).isFile()) return candidate;
+      if ((await stat(candidate)).isFile()) return candidate.replaceAll('\\', '/');
     } catch {
       // Keep trying; an unresolvable specifier is reported by the caller.
     }

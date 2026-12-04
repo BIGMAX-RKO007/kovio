@@ -1,4 +1,10 @@
 ---
+import { createTranslator } from '../i18n/ui';
+import { DEFAULT_LOCALE } from '../i18n/config';
+import { stripLocale, localizedPath } from '../i18n/url';
+import { hreflangLinks } from '../i18n/seo';
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = createTranslator(locale);
 import { env } from 'cloudflare:workers';
 import { getConfig } from '../config';
 import { publicOrigin } from '../features/http/origin';
@@ -58,7 +64,7 @@ const announcement = Astro.locals.settings?.announcement ?? '';
 const announcementHref = Astro.locals.settings?.announcementHref ?? '';
 const pageTitle = title ? `${title} — ${storeName}` : storeName;
 const query =
-  Astro.url.pathname === '/search'
+  stripLocale(Astro.url.pathname).path === '/search'
     ? normalizeSearchQuery(Astro.url.searchParams.get('q') ?? '')
     : '';
 
@@ -66,11 +72,17 @@ const desc = (description ?? `Shop ${storeName}.`).slice(0, 160);
 const origin = publicOrigin(Astro.url.origin, env.CANONICAL_ORIGIN);
 const canonical = canonicalOverride ?? new URL(Astro.url.pathname, origin).href;
 const ogImage = image ? new URL(image, origin).href : undefined;
+// hreflang alternates are derived from the canonical target (locale-stripped
+// internally by hreflangLinks), so every language variant of this page is
+// advertised consistently — including x-default.
+const canonicalUrl = new URL(canonical, origin);
+const alternates = hreflangLinks(canonicalUrl.pathname, origin);
 
 // The header and footer are store-owned, so they receive a model rather than
 // request context. Built from values middleware already loaded — no extra D1
 // read, on routes (checkout, pay) least able to afford one.
 const shell = buildShellModel({
+  locale,
   storeName,
   logoImageKey,
   imageBaseUrl: config.images.baseUrl,
@@ -85,7 +97,7 @@ const shell = buildShellModel({
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang={locale}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -100,6 +112,9 @@ const shell = buildShellModel({
     <title>{pageTitle}</title>
     <meta name="description" content={desc} />
     <link rel="canonical" href={canonical} />
+    {alternates.map(({ hreflang, href }) => (
+      <link rel="alternate" hreflang={hreflang} href={href} />
+    ))}
 
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content={storeName} />
@@ -130,14 +145,14 @@ const shell = buildShellModel({
       document.addEventListener('error', finishImageFade, true);
     </script>
   </head>
-  <body class="flex min-h-screen flex-col bg-paper text-ink antialiased">
-    <StoreHeader model={shell} />
+  <body class="flex min-h-screen flex-col bg-paper text-ink antialiased" data-cart-path={localizedPath(locale, '/cart')}>
+    <StoreHeader model={shell} t={t} />
 
     <main class="page-shell">
       <slot />
     </main>
 
-    <StoreFooter model={shell} />
+    <StoreFooter model={shell} t={t} />
 
     {/* Slide-out cart drawer. Progressive enhancement: hidden + inert until JS
         opens it; the /cart page and plain form posts are the no-JS baseline. */}
@@ -146,7 +161,7 @@ const shell = buildShellModel({
       class="invisible pointer-events-none fixed inset-0 z-40"
       role="dialog"
       aria-modal="true"
-      aria-label="Cart"
+      aria-label={t('store.nav.cart')}
     >
       <div data-cart-backdrop class="absolute inset-0 bg-black/30 opacity-0 transition-opacity duration-300"></div>
       <aside
@@ -154,7 +169,7 @@ const shell = buildShellModel({
         class="absolute right-0 top-0 flex h-full w-full max-w-md translate-x-full flex-col bg-paper shadow-xl transition-transform duration-300"
       >
         <div class="flex items-center justify-between border-b border-line px-6 py-5">
-          <h2 class="font-serif text-2xl tracking-tight">Your cart</h2>
+          <h2 class="font-serif text-2xl tracking-tight">{t('store.cart.heading')}</h2>
           {/* 44px box, not a bare glyph: the hit area was only as big as the
               × itself, which is well under the 44×44 minimum for a touch target
               — and this is the primary way out of a full-height mobile drawer.
@@ -163,7 +178,7 @@ const shell = buildShellModel({
           <button
             type="button"
             data-cart-close
-            aria-label="Close cart"
+            aria-label={t('store.nav.close_cart')}
             class="-mr-2 flex h-11 w-11 items-center justify-center rounded-md text-3xl leading-none text-faint transition-colors hover:bg-surface hover:text-brand"
           >
             &times;
@@ -268,7 +283,7 @@ const shell = buildShellModel({
           if (form.hasAttribute('data-fullpage')) return;
           if (e.submitter instanceof HTMLElement && e.submitter.hasAttribute('data-fullpage'))
             return;
-          if (location.pathname === '/cart') return;
+          if (location.pathname === document.body.dataset.cartPath) return;
           e.preventDefault();
           await fetch('/api/cart', {
             method: 'POST',

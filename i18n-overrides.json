@@ -1,0 +1,72 @@
+{
+  "_meta": "人工校正：覆盖模型译文。key 必须同时存在于 i18n-messages.json 的 en。",
+  "ja": {
+    "store.nav.cart": "カート",
+    "store.nav.primary": "メインナビ",
+    "store.footer.label": "フッター",
+    "store.breadcrumb.label": "パンくずリスト",
+    "store.sort.price": "価格順",
+    "store.sort.name": "名前順",
+    "store.product.out": "在庫なし",
+    "store.product.add_ons": "追加オプション",
+    "store.product.you_may_also_like": "おすすめ商品",
+    "store.catalog.shop": "ショップ",
+    "store.cart.heading": "カート",
+    "store.cart.continue_shopping": "買い物を続ける",
+    "store.cart.each": "各",
+    "store.checkout.express_meta": "エクスプレスチェックアウト。",
+    "store.checkout.ship_to": "配送先",
+    "store.checkout.edit_address": "住所を編集",
+    "store.checkout.shipping": "配送",
+    "store.checkout.email": "メールアドレス",
+    "store.checkout.full_name": "氏名",
+    "store.checkout.address": "住所",
+    "store.checkout.address2": "アパート・スイートなど（任意）",
+    "store.checkout.city": "市区町村",
+    "store.checkout.state": "都道府県 / 州",
+    "store.checkout.continue_shipping": "配送へ進む →",
+    "store.checkout.expired_title": "チェックアウトの期限切れ",
+    "store.checkout.err_lightning_url": "Lightning バックエンドから支払い URL が返されませんでした。",
+    "store.checkout.err_lightning_unavailable": "Lightning は一時的に利用できません。しばらくしてから再度お試しいただくか、別の支払い方法を選択してください。",
+    "store.checkout.err_not_shippable": "申し訳ありませんが、{country} への配送はまだ対応していません。",
+    "store.payment.invoice_expired": "請求書の有効期限切れ",
+    "store.payment.lightning_description": "Bitcoin Lightning で {store} にお支払いいただけます。",
+    "store.payment.demo_description": "シミュレートされたチェックアウト（{store}）。",
+    "store.payment.pay": "{amount} を支払う",
+    "store.account.heading": "アカウント",
+    "store.account.start_shopping": "買い物を始める →",
+    "store.order.continue_shopping": "買い物を続ける →",
+    "store.order.payment_not_settled": "支払いが完了していません。",
+    "store.order.refunded_partial": "{amount} を返金しました — 残り {remaining} は支払い済みです。",
+    "store.error.title": "ページが見つかりません",
+    "store.search.find_something": "商品を探す",
+    "store.search.placeholder": "商品を検索…",
+    "store.search.more_categories": "このカテゴリの他の商品",
+    "store.search.no_results": "「{query}」に一致する商品はありません。別のキーワードをお試しください。",
+    "store.search.no_matches": "「{query}」の検索結果はありません — {suggestion} の結果を表示しています。",
+    "store.pagination.prev": "前へ",
+    "store.pagination.next": "次へ",
+    "store.sort.newest": "新着順"
+  },
+  "de": {
+    "store.checkout.postal_code": "Postleitzahl"
+  },
+  "fr": {
+    "store.cart.continue_shopping": "Continuer mes achats",
+    "store.checkout.ship_to": "Livraison à",
+    "store.search.placeholder": "Rechercher des produits…",
+    "store.payment.lightning_hint": "Instantané — depuis n'importe quel portefeuille Lightning"
+  },
+  "it": {
+    "store.product.in_stock": "Disponibile",
+    "store.nav.menu": "Menù"
+  },
+  "es": {
+    "store.order.total_line": "Total: {amount}",
+    "store.error.code": "Error 404",
+    "store.search.no_results": "Ningún producto coincide con «{query}». Prueba con otra palabra."
+  },
+  "pt-BR": {
+    "store.order.total_line": "Total: {amount}"
+  }
+}

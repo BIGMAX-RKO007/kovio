@@ -1,6 +1,7 @@
 ---
-import type { StorefrontGalleryImage, StorefrontImage } from '../models';
+import type { StorefrontGalleryImage, StorefrontImage, Translator } from '../models';
 import StoreImage from './StoreImage.astro';
+const t = Astro.props.t;
 
 /**
  * The product hero: a snap-scrolling gallery when there is more than one image,
@@ -16,6 +17,7 @@ import StoreImage from './StoreImage.astro';
  * holds the paint back until load and undoes the head start `priority` bought.
  */
 interface Props {
+  t: Translator;
   images: StorefrontGalleryImage[];
   hero: StorefrontImage;
   soldOut: boolean;
@@ -27,7 +29,7 @@ const {
   images,
   hero,
   soldOut,
-  soldOutLabel = 'Sold out',
+  soldOutLabel = t('store.product.sold_out'),
   class: className = '',
 } = Astro.props;
 const hasGallery = images.length > 1;

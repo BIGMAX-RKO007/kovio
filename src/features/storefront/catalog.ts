@@ -6,6 +6,8 @@ import { MAX_PUBLIC_PAGE, paginate, queryHref } from '../../pagination';
 import { addCacheTags, productCacheTags } from '../cache/tags';
 import type { ImageDelivery } from '../products/image';
 import { buildProductCard } from './productCard';
+import { localizedPath } from '../../i18n/url';
+import type { Locale } from '../../i18n/config';
 import type {
   CatalogPageModel,
   StorefrontPaginationItem,
@@ -45,6 +47,7 @@ export function buildSortModel(base: string, sort: string, dir: 'asc' | 'desc'):
       // natural direction (price ascending, newest descending).
       const nextDir = current ? (dir === 'asc' ? 'desc' : 'asc') : option.dir;
       return {
+        sort: option.sort,
         label: option.label,
         href: queryHref(base, { sort: option.sort, dir: nextDir }),
         current,
@@ -103,6 +106,7 @@ export function buildPaginationModel(
 }
 
 export interface CatalogPageOptions {
+  locale: Locale;
   /** The path currently rendering — sort and page links stay on it, so the
    *  catalog works at both `/` and `/products` without hardcoding either. */
   base: string;
@@ -146,10 +150,11 @@ export async function loadCatalogPage(
     heading: options.heading,
     categories: childrenOf(categories, null).map((category) => ({
       text: category.name,
-      href: `/categories/${category.slug}`,
+      href: localizedPath(options.locale, `/categories/${category.slug}`),
     })),
     products: products.map((product, index) =>
       buildProductCard(product, {
+        locale: options.locale,
         baseUrl: options.imageBaseUrl,
         delivery: options.delivery,
         currency: options.currency,

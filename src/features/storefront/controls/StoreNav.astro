@@ -1,5 +1,6 @@
 ---
-import type { StorefrontLink } from '../models';
+import type { StorefrontLink, Translator } from '../models';
+const t = Astro.props.t;
 
 /**
  * Merchant navigation: the inline row and its mobile disclosure.
@@ -11,6 +12,7 @@ import type { StorefrontLink } from '../models';
  * an editable file. `data-nav-disclosure` is part of that contract.
  */
 interface Props {
+  t: Translator;
   links: StorefrontLink[];
   /**
    * Two roots, so two class props: the component renders an inline row AND a
@@ -57,7 +59,7 @@ const {
        visually it belongs at the edge, past the store controls. */
     <details data-nav-disclosure class={disclosureClass}>
       <summary
-        aria-label="Menu"
+        aria-label={t('store.nav.menu')}
         class="flex cursor-pointer list-none items-center hover:text-brand"
       >
         <svg

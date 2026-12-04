@@ -1,8 +1,9 @@
 ---
-import type { ProductDetailModel, ProductPurchaseModel } from '../../features/storefront/models';
+import type { ProductDetailModel, ProductPurchaseModel, Translator } from '../../features/storefront/models';
 import ProductCard from './ProductCard.astro';
 import ProductGallery from '../../features/storefront/controls/ProductGallery.astro';
 import ProductPurchaseForm from '../../features/storefront/controls/ProductPurchaseForm.astro';
+const t = Astro.props.t;
 
 /**
  * STORE-OWNED. Edit freely — this file belongs to your store.
@@ -10,7 +11,7 @@ import ProductPurchaseForm from '../../features/storefront/controls/ProductPurch
  * Composition only. Every price, URL, availability flag, and image on `model`
  * is already resolved; the route owns the 404, the metadata, and the JSON-LD.
  *
- * Keep <ProductGallery> and <ProductPurchaseForm>. The gallery owns the anchors
+ * Keep <ProductGallery t={t}> and <ProductPurchaseForm t={t}>. The gallery owns the anchors
  * the variant selector scrolls to and the LCP treatment on the first frame; the
  * purchase form owns the field names, the sold-out states, and `data-fullpage`,
  * without which Buy now is captured by the cart drawer instead of navigating.
@@ -18,6 +19,7 @@ import ProductPurchaseForm from '../../features/storefront/controls/ProductPurch
  * See CUSTOMIZING.md for the full contract.
  */
 interface Props {
+  t: Translator;
   model: ProductDetailModel;
   purchase: ProductPurchaseModel;
 }
@@ -39,7 +41,7 @@ const { model, purchase } = Astro.props;
 
 
 <div class="mt-6 grid gap-10 md:grid-cols-2 md:gap-16">
-  <ProductGallery
+  <ProductGallery t={t}
     images={model.images}
     hero={model.heroImage}
     soldOut={model.soldOut}
@@ -60,7 +62,7 @@ const { model, purchase } = Astro.props;
     }
 
     <h1 class="font-serif text-4xl tracking-tight">{model.name}</h1>
-    {model.digitalDelivery && <p class="mt-2 text-xs uppercase tracking-widest text-brand">Digital download</p>}
+    {model.digitalDelivery && <p class="mt-2 text-xs uppercase tracking-widest text-brand">{t('store.product.digital_download')}</p>}
     <p
       class="mt-4 text-2xl tabular-nums text-muted"
       data-price-display
@@ -75,8 +77,7 @@ const { model, purchase } = Astro.props;
          freely; keep the marker so scarcity stays distinguishable from normal
          availability without pinning copy. */
       model.lowStock && (
-        <p data-low-stock class="mt-2 text-sm text-amber-700">
-          Low stock
+        <p data-low-stock class="mt-2 text-sm text-amber-700">{t('store.product.low_stock')}
         </p>
       )
     }
@@ -86,7 +87,7 @@ const { model, purchase } = Astro.props;
       )
     }
 
-    <ProductPurchaseForm model={purchase} />
+    <ProductPurchaseForm t={t} model={purchase} />
 
     {/* Share — hidden until JS confirms the browser can share or copy. Uses the
         Web Share API (mobile/native sheet) with a clipboard-copy fallback. */}
@@ -113,7 +114,7 @@ const { model, purchase } = Astro.props;
         <line x1="8.6" y1="13.5" x2="15.4" y2="17.5" />
         <line x1="15.4" y1="6.5" x2="8.6" y2="10.5" />
       </svg>
-      <span data-share-label>Share</span>
+      <span data-share-label>{t('store.product.share')}</span>
     </button>
   </div>
 </div>
@@ -121,10 +122,10 @@ const { model, purchase } = Astro.props;
 {
   model.related.length > 0 && (
     <section class="mt-20 border-t border-line pt-12">
-      <h2 class="mb-8 text-xs uppercase tracking-[0.25em] text-faint">You may also like</h2>
+      <h2 class="mb-8 text-xs uppercase tracking-[0.25em] text-faint">{t('store.product.you_may_also_like')}</h2>
       <ul class="grid grid-cols-2 gap-x-6 gap-y-12 lg:grid-cols-4">
         {model.related.map((card, i) => (
-          <ProductCard card={card} index={i} headingLevel="h3" />
+          <ProductCard t={t} card={card} index={i} headingLevel="h3" />
         ))}
       </ul>
     </section>

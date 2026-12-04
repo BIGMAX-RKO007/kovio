@@ -4,12 +4,15 @@ import ProductDetail from '#theme/ProductDetail.astro';
 import AltProductDetail from './fixtures/product-detail/AltProductDetail.astro';
 import ProductPurchaseForm from '../../src/features/storefront/controls/ProductPurchaseForm.astro';
 import ProductGallery from '../../src/features/storefront/controls/ProductGallery.astro';
+import { createTranslator } from '../../src/i18n/ui';
 import type {
   ProductDetailModel,
   ProductPurchaseModel,
   StorefrontGalleryImage,
   StorefrontImage,
 } from '../../src/features/storefront/models';
+
+const t = createTranslator('en');
 
 const image = (src: string, alt = 'Sample'): StorefrontImage => ({
   src,
@@ -103,7 +106,7 @@ const detail = (overrides: Partial<ProductDetailModel> = {}): ProductDetailModel
 const render = async (component: unknown, props: Record<string, unknown>) => {
   const container = await AstroContainer.create();
   // No request, no locals: the detail page renders from its models alone.
-  return container.renderToString(component as never, { props });
+  return container.renderToString(component as never, { props: { ...props, t } });
 };
 
 describe('the purchase form', () => {
