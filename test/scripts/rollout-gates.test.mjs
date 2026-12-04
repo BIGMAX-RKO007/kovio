@@ -55,8 +55,8 @@ describe('digital-delivery rollout gates', () => {
     ['src/features/orders/db.ts', 'settlement preserves an itm_ ID and file_* snapshot'],
     ['src/features/orders/recordWebhook.ts', 'late settlement of a terminal reservation'],
     ['src/features/orders/guestAccess.ts', 'tombstone retention and resolution'],
-    ['src/pages/order/[token]/status.ts', 'a published status URL must not 404 after rollback'],
-    ['src/pages/order/[token]/download/[itemPublicId].ts', 'entitlements must keep serving'],
+    ['src/pages/[lang]/order/[token]/status.ts', 'a published status URL must not 404 after rollback'],
+    ['src/pages/[lang]/order/[token]/download/[itemPublicId].ts', 'entitlements must keep serving'],
   ])('%s stays ungated — %s', (path) => {
     expect(source(path)).not.toMatch(GATE_RE);
   });

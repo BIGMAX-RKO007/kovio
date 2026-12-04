@@ -49,6 +49,11 @@
       "simple": { "limit": 60, "period": 60 }
     }
   ],
+  "kv_namespaces": [
+    { "binding": "SESSION", "id": "__SESSION_KV_ID__" },
+    // Shared storage: images under key prefix `img/`, private deliverables under `dl/`.
+    { "binding": "STORAGE", "id": "__STORAGE_KV_ID__" }
+  ],
   "d1_databases": [
     {
       "binding": "DB",
@@ -57,11 +62,9 @@
       "migrations_dir": "migrations"
     }
   ],
-  "r2_buckets": [
-    { "binding": "BUCKET", "bucket_name": "__BUCKET__" },
-    // Private deliverables: never enable r2.dev or attach a custom domain.
-    { "binding": "FILES", "bucket_name": "__FILES_BUCKET__" }
-  ],
+  // Image delivery from a public custom domain requires an R2 bucket — omitted
+  // here because the KV-based default serves images through the Worker /images
+  // route. Add an r2_buckets block + IMAGE_BASE_URL only if you migrate back.
   "vars": {
     "STORE_NAME": "My Shop",
     "TIME_ZONE": "UTC"

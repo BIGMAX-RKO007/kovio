@@ -1,0 +1,92 @@
+---
+import { createTranslator } from '../../../i18n/ui.ts';
+import { DEFAULT_LOCALE } from '../../../i18n/config.ts';
+import { localizedPath } from '../../../i18n/url.ts';
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = createTranslator(locale);
+export const prerender = false;
+import { env } from 'cloudflare:workers';
+import Layout from '../../../layouts/Layout.astro';
+import {
+  accountsEnabled,
+  requestLogin,
+  isValidEmail,
+  getCustomerEmail,
+} from '../../../features/auth/customer.ts';
+import { verifyConfiguredTurnstile, TURNSTILE_FIELD } from '../../../features/auth/turnstile.ts';
+import { getSecret } from '../../../features/secrets/store.ts';
+import Turnstile from '../../../features/auth/Turnstile.astro';
+
+if (!(await accountsEnabled())) return Astro.redirect(localizedPath(locale, '/'), 303);
+// Already signed in → account.
+if (await getCustomerEmail(Astro.cookies)) return Astro.redirect(localizedPath(locale, '/account'), 303);
+
+let sent = false;
+let error = Astro.url.searchParams.get('error') === 'expired' ? t('store.account.link_expired') : '';
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const email = String(form.get('email') ?? '');
+  // Bot challenge (if enabled in Settings → Bot protection): verify with the vault secret.
+  const turnstileEnabled = Astro.locals.settings?.turnstileEnabled === true;
+  const tsSecret = turnstileEnabled
+    ? await getSecret(env.DB, 'turnstile_secret_key')
+    : null;
+  const tsOk = await verifyConfiguredTurnstile(
+    turnstileEnabled,
+    form.get(TURNSTILE_FIELD)?.toString(),
+    tsSecret,
+    Astro.request.headers.get('CF-Connecting-IP'),
+  );
+  if (!tsOk) {
+    error = t('store.account.verify_failed');
+  } else if (!isValidEmail(email)) {
+    error = t('store.account.invalid_email');
+  } else {
+    await requestLogin(email, Astro.url.origin, locale);
+    sent = true;
+  }
+}
+---
+
+<Layout title={t('store.account.signin')}>
+  <div class="mx-auto max-w-sm py-10">
+    <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">{t('store.account.signin')}</h1>
+
+    {
+      sent ? (
+        <p class="rounded-md border border-line bg-surface px-4 py-3 text-sm text-muted">{t('store.account.email_sent')}
+        </p>
+      ) : (
+        <Fragment>
+          <p class="mb-5 text-sm text-muted">{t('store.account.email_intro')}
+          </p>
+          {error && (
+            <p class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+              {error}
+            </p>
+          )}
+          <form method="POST" class="space-y-3">
+            <input
+              type="email"
+              name="email"
+              required
+              autofocus
+              autocomplete="email"
+              placeholder="you@example.com"
+              class="w-full rounded-md border border-line px-3 py-2"
+            />
+            <div class="flex justify-center">
+              <Turnstile />
+            </div>
+            <button
+              type="submit"
+              class="w-full rounded-md bg-brand px-4 py-2.5 font-medium text-on-brand hover:bg-brand-hover"
+            >{t('store.account.send_link')}
+            </button>
+          </form>
+        </Fragment>
+      )
+    }
+  </div>
+</Layout>

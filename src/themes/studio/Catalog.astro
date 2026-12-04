@@ -1,8 +1,9 @@
 ---
-import type { CatalogPageModel } from '../../features/storefront/models';
+import type { CatalogPageModel, Translator } from '../../features/storefront/models';
 import ProductCard from './ProductCard.astro';
 import CatalogSort from '../../features/storefront/controls/CatalogSort.astro';
 import CatalogPagination from '../../features/storefront/controls/CatalogPagination.astro';
+const t = Astro.props.t;
 
 /**
  * Studio — a hung wall, not a grid.
@@ -12,11 +13,12 @@ import CatalogPagination from '../../features/storefront/controls/CatalogPaginat
  * comes from nth-child spans and margins, nothing measures or positions at
  * runtime.
  *
- * <CatalogSort> and <CatalogPagination> are restyled through `class` only —
+ * <CatalogSort t={t}> and <CatalogPagination t={t}> are restyled through `class` only —
  * their hrefs carry the catalogue's query semantics, and rebuilding them here
  * would fork which URLs exist and which one is canonical.
  */
 interface Props {
+  t: Translator;
   model: CatalogPageModel;
 }
 
@@ -33,7 +35,7 @@ const { model } = Astro.props;
 {
   model.categories.length > 0 && (
     <nav
-      aria-label="Categories"
+      aria-label={t('store.catalog.categories')}
       class="flex flex-wrap gap-x-8 gap-y-3 pb-7 text-[10px] font-medium uppercase tracking-[0.2em] text-[color:var(--studio-muted)]"
     >
       {model.categories.map((category) => (
@@ -45,15 +47,14 @@ const { model } = Astro.props;
   )
 }
 
-<CatalogSort
+<CatalogSort t={t}
   model={model.sort}
   class="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-line pb-8 text-[10px] font-medium uppercase tracking-[0.2em] text-[color:var(--studio-muted)]"
 />
 
 {
   model.products.length === 0 && (
-    <p role="status" class="py-24 text-center font-serif text-3xl text-[color:var(--studio-muted)]">
-      Nothing on the wall yet.
+    <p role="status" class="py-24 text-center font-serif text-3xl text-[color:var(--studio-muted)]">{t('store.catalog.empty_studio')}
     </p>
   )
 }
@@ -62,13 +63,13 @@ const { model } = Astro.props;
   model.products.length > 0 && (
     <ul class="studio-wall grid grid-cols-1 gap-x-10 gap-y-16 py-16 md:grid-cols-12">
       {model.products.map((card, i) => (
-        <ProductCard card={card} index={i} />
+        <ProductCard t={t} card={card} index={i} />
       ))}
     </ul>
   )
 }
 
-<CatalogPagination
+<CatalogPagination t={t}
   model={model.pagination}
   class="flex items-center justify-center gap-3 border-t border-line py-12 text-[10px] font-medium uppercase tracking-[0.2em] text-[color:var(--studio-muted)]"
 />

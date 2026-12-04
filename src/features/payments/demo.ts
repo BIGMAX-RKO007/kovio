@@ -6,6 +6,7 @@ import type {
   WebhookResult,
 } from './provider';
 import { createPendingPayment } from './lightning/pending';
+import { localizedPath } from '../../i18n/url';
 
 export const DEMO_CHECKOUT_TTL_SECONDS = 24 * 60 * 60;
 
@@ -54,7 +55,10 @@ export function createDemoProvider(db: D1Database): PaymentProvider {
       // Point at the unified self-rendered pay page, absolute (origin from
       // successUrl). New checkouts address it by guest access token; the bare
       // public-id fallback only serves legacy in-flight sessions.
-      return { url: new URL(`/pay/${params.accessToken ?? publicId}`, params.successUrl).href };
+      const payPath = `/pay/${params.accessToken ?? publicId}`;
+      return {
+        url: new URL(params.locale ? localizedPath(params.locale, payPath) : payPath, params.successUrl).href,
+      };
     },
 
     async verifyWebhook(): Promise<WebhookResult> {

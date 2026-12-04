@@ -1,6 +1,8 @@
 import type { MenuItem } from '../navigation/db';
 import { mediaUrl } from '../media/url';
 import type { StorefrontLink, StorefrontShellModel } from './models';
+import { localizedHref, localizedPath } from '../../i18n/url';
+import type { Locale } from '../../i18n/config';
 
 /**
  * Builds the header/footer model.
@@ -12,6 +14,7 @@ import type { StorefrontLink, StorefrontShellModel } from './models';
  * batched read middleware already performs.
  */
 export interface ShellInput {
+  locale: Locale;
   storeName: string;
   /** Header logo object key, or null for the text fallback. */
   logoImageKey: string | null;
@@ -28,13 +31,27 @@ export interface ShellInput {
   searchQuery: string;
   cartEnabled: boolean;
   accountsEnabled: boolean;
+  /**
+   * Currency picker input. Omitted/null on routes where prices are not the
+   * storefront's to convert (cart/checkout charge the base currency).
+   */
+  currency?: {
+    options: ReadonlyArray<{ code: string; name?: string }>;
+    current: string;
+    redirect: string;
+  } | null;
 }
 
-const toLink = (item: MenuItem): StorefrontLink => ({ text: item.text, href: item.href });
+const toLink = (item: MenuItem, locale: Locale): StorefrontLink => ({
+  text: item.text,
+  href: localizedHref(locale, item.href),
+});
 
 export function buildShellModel(input: ShellInput): StorefrontShellModel {
+  const { locale } = input;
   return {
     storeName: input.storeName,
+    homeHref: localizedPath(locale, '/'),
     logo: input.logoImageKey
       ? {
           src: mediaUrl(input.logoImageKey, input.imageBaseUrl),
@@ -46,12 +63,27 @@ export function buildShellModel(input: ShellInput): StorefrontShellModel {
         }
       : null,
     announcement: input.announcement
-      ? { text: input.announcement, href: input.announcementHref || null }
+      ? {
+          text: input.announcement,
+          href: input.announcementHref ? localizedHref(locale, input.announcementHref) : null,
+        }
       : null,
-    headerLinks: input.headerItems.map(toLink),
-    footerLinks: input.footerItems.map(toLink),
-    search: { action: '/search', query: input.searchQuery },
-    cart: { enabled: input.cartEnabled, href: '/cart' },
-    account: { enabled: input.accountsEnabled, href: '/account' },
+    headerLinks: input.headerItems.map((item) => toLink(item, locale)),
+    footerLinks: input.footerItems.map((item) => toLink(item, locale)),
+    search: { action: localizedPath(locale, '/search'), query: input.searchQuery },
+    cart: { enabled: input.cartEnabled, href: localizedPath(locale, '/cart') },
+    account: { enabled: input.accountsEnabled, href: localizedPath(locale, '/account') },
+    currency:
+      input.currency && input.currency.options.length > 1
+        ? {
+            action: '/api/currency',
+            redirect: input.currency.redirect,
+            current: input.currency.current,
+            options: input.currency.options.map((option) => ({
+              code: option.code,
+              label: option.code,
+            })),
+          }
+        : null,
   };
 }

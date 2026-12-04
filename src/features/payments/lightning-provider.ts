@@ -14,9 +14,12 @@ import {
   pendingToPaidOrder,
 } from './lightning/pending';
 import { getConfig } from '../../config';
+import { localizedPath } from '../../i18n/url';
+import type { Locale } from '../../i18n/config';
 
 export interface MintLightningOrderInput {
   origin: string;
+  locale?: Locale;
   publicId: string;
   /** Guest access token — addresses the customer-facing /pay URL. */
   accessToken?: string | null;
@@ -84,8 +87,9 @@ export async function mintLightningOrder(
     expiresAt,
   });
 
+  const payPath = `/pay/${input.accessToken ?? input.publicId}`;
   return {
-    payUrl: `${input.origin}/pay/${input.accessToken ?? input.publicId}`,
+    payUrl: `${input.origin}${input.locale ? localizedPath(input.locale, payPath) : payPath}`,
     bolt11: invoice.bolt11,
     amountSat,
     paymentHash: invoice.paymentHash,
@@ -115,6 +119,7 @@ export function createLightningProvider(
 
       const minted = await mintLightningOrder(db, backend, {
         origin,
+        locale: params.locale,
         publicId,
         accessToken: params.accessToken ?? null,
         currency,

@@ -1,5 +1,6 @@
 ---
-import type { StorefrontPaginationModel } from '../models';
+import type { StorefrontPaginationModel, Translator } from '../models';
+const t = Astro.props.t;
 
 /**
  * Page links. Owns the navigation landmark, `aria-current="page"`, and the
@@ -7,6 +8,7 @@ import type { StorefrontPaginationModel } from '../models';
  * which are easy to drop when restyling, and invisible when they go missing.
  */
 interface Props {
+  t: Translator;
   model: StorefrontPaginationModel;
   class?: string;
 }
@@ -17,10 +19,9 @@ const linkCls = 'px-3 py-1.5 text-xs uppercase tracking-widest text-muted hover:
 
 {
   model.totalPages > 1 && (
-    <nav class={className} aria-label="Pagination">
+    <nav class={className} aria-label={t('store.pagination.label')}>
       {model.prevHref && (
-        <a href={model.prevHref} class={linkCls} rel="prev">
-          Prev
+        <a href={model.prevHref} class={linkCls} rel="prev">{t('store.pagination.prev')}
         </a>
       )}
       {model.items.map((item) =>
@@ -37,8 +38,7 @@ const linkCls = 'px-3 py-1.5 text-xs uppercase tracking-widest text-muted hover:
         ),
       )}
       {model.nextHref && (
-        <a href={model.nextHref} class={linkCls} rel="next">
-          Next
+        <a href={model.nextHref} class={linkCls} rel="next">{t('store.pagination.next')}
         </a>
       )}
     </nav>

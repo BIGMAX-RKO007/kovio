@@ -1,6 +1,7 @@
 ---
-import type { ProductCardModel } from '../../features/storefront/models';
+import type { ProductCardModel, Translator } from '../../features/storefront/models';
 import StoreImage from '../../features/storefront/controls/StoreImage.astro';
+const t = Astro.props.t;
 
 /**
  * STORE-OWNED. Edit freely — this file belongs to your store, and upstream will
@@ -17,6 +18,7 @@ import StoreImage from '../../features/storefront/controls/StoreImage.astro';
  * See CUSTOMIZING.md for the full store-owned surface.
  */
 interface Props {
+  t: Translator;
   card: ProductCardModel;
   /** Stagger index for the page-load reveal (capped at 8 steps). */
   index?: number;
@@ -39,8 +41,7 @@ const Heading = headingLevel;
       />
       {
         !card.inStock && (
-          <span class="absolute left-3 top-3 rounded-full bg-surface/90 px-2.5 py-0.5 text-xs uppercase tracking-widest text-muted ring-1 ring-line">
-            Sold out
+          <span class="absolute left-3 top-3 rounded-full bg-surface/90 px-2.5 py-0.5 text-xs uppercase tracking-widest text-muted ring-1 ring-line">{t('store.product.sold_out')}
           </span>
         )
       }

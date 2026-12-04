@@ -1,4 +1,5 @@
 import type { PaidOrderInput, ShippingAddress } from '../orders/db';
+import type { Locale } from '../../i18n/config';
 
 /** Keep anonymous hosted inventory holds short and aligned with provider expiry. */
 export const STRIPE_CHECKOUT_TTL_SECONDS = 30 * 60;
@@ -29,6 +30,8 @@ export interface ShippingOption {
 }
 
 export interface CreateCheckoutParams {
+  /** Browser storefront locale for self-rendered payment URLs. */
+  locale?: Locale;
   lineItems: CheckoutLineItem[];
   successUrl: string;
   cancelUrl: string;

@@ -1,8 +1,9 @@
 ---
-import type { CatalogPageModel } from '../../features/storefront/models';
+import type { CatalogPageModel, Translator } from '../../features/storefront/models';
 import ProductCard from './ProductCard.astro';
 import CatalogSort from '../../features/storefront/controls/CatalogSort.astro';
 import CatalogPagination from '../../features/storefront/controls/CatalogPagination.astro';
+const t = Astro.props.t;
 
 /**
  * STORE-OWNED. Edit freely — this file belongs to your store.
@@ -11,13 +12,14 @@ import CatalogPagination from '../../features/storefront/controls/CatalogPaginat
  * parses no query parameters: every product, link, and URL on `model` is
  * already built and bounded.
  *
- * Keep <CatalogSort> and <CatalogPagination>. Their hrefs encode the query
+ * Keep <CatalogSort t={t}> and <CatalogPagination t={t}>. Their hrefs encode the query
  * semantics the catalog's canonical URLs and caching depend on, and their
  * landmarks and rel hints are what make a paginated series legible to crawlers.
  *
  * See CUSTOMIZING.md for the full contract.
  */
 interface Props {
+  t: Translator;
   model: CatalogPageModel;
 }
 
@@ -44,21 +46,20 @@ const { model } = Astro.props;
   )
 }
 
-<CatalogSort model={model.sort} />
+<CatalogSort t={t} model={model.sort} />
 
 {
   /* role="status" is the contract, not the wording: an empty catalog must
      announce itself to assistive technology rather than rendering a blank
      grid. Reword it freely; keep the role and keep it non-empty. */
   model.products.length === 0 && (
-    <p role="status" class="text-muted">
-      No products yet.
+    <p role="status" class="text-muted">{t('store.catalog.empty')}
     </p>
   )
 }
 
 <ul class="grid grid-cols-2 gap-x-6 gap-y-12 lg:grid-cols-3">
-  {model.products.map((card, i) => <ProductCard card={card} index={i} />)}
+  {model.products.map((card, i) => <ProductCard t={t} card={card} index={i} />)}
 </ul>
 
-<CatalogPagination model={model.pagination} />
+<CatalogPagination t={t} model={model.pagination} />

@@ -15,6 +15,12 @@
  */
 
 /**
+ * Translator passed down to store-owned templates. The page (which owns the
+ * request) binds the locale; templates stay request-free and render from props.
+ */
+export type Translator = (key: any, params?: Record<string, string | number>) => string;
+
+/**
  * A fully resolved image. Never an image key and never an unresolved delivery
  * choice: `src`/`srcset` already reflect the store's original-vs-Cloudflare
  * setting and the usage's width ladder, decided in the builder where that
@@ -61,6 +67,22 @@ export interface StorefrontLink {
 }
 
 /**
+ * The header currency picker. `null` on the shell when the store offers only
+ * one currency or the route is not a browsing page (cart/checkout still charge
+ * the base currency, so offering a switch there would only mislead).
+ */
+export interface StorefrontCurrencyModel {
+  /** Same-origin endpoint that stores the choice and redirects back. */
+  action: string;
+  /** Current path + query, posted back so the shopper lands where they were. */
+  redirect: string;
+  /** Selected currency code. */
+  current: string;
+  /** Selectable codes, base first. */
+  options: { code: string; label: string }[];
+}
+
+/**
  * Everything the header and footer need, for every route that renders them.
  *
  * The shell is not browse-only: it wraps cart, checkout, payment, account, and
@@ -69,6 +91,8 @@ export interface StorefrontLink {
  */
 export interface StorefrontShellModel {
   storeName: string;
+  /** Localized storefront home URL. */
+  homeHref: string;
   /** Resolved header logo, or null to fall back to the store name as text. */
   logo: StorefrontImage | null;
   /** Escaped message plus an already-validated link, or null when unset. */
@@ -79,11 +103,15 @@ export interface StorefrontShellModel {
   search: { action: string; query: string };
   cart: { enabled: boolean; href: string };
   account: { enabled: boolean; href: string };
+  /** Null = no picker (single currency, or a route that charges the base only). */
+  currency: StorefrontCurrencyModel | null;
 }
 
 /** One sort control. `current` marks the field the list is ordered by; clicking
  *  it again flips direction, which is why `href` already carries the flip. */
 export interface StorefrontSortOption {
+  /** Stable sort id (`newest` / `price` / `name`) used to pick the translated label. */
+  sort: string;
   label: string;
   href: string;
   current: boolean;

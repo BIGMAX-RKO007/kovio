@@ -1,15 +1,22 @@
 import { env } from 'cloudflare:workers';
 import type { StorageProvider } from './provider';
-import { createR2Storage } from './r2';
+import { createKVStorage } from './kv';
 
 export type { StorageProvider } from './provider';
 
-/** Returns the active storage provider (R2 today). Single switch point. */
+/**
+ * Public image storage. Images under 5 MB, served from /images/* route.
+ * Prefix `img/` keeps these keys namespace-isolated from deliverables below.
+ */
 export function getStorage(): StorageProvider {
-  return createR2Storage(env.BUCKET);
+  return createKVStorage(env.STORAGE, 'img/');
 }
 
-/** Private deliverables. This bucket must never have r2.dev/custom-domain access. */
+/**
+ * Private deliverable storage. Digital download files (up to 20 MB).
+ * Prefix `dl/` matches uploadDigitalFile's own `deliverables/<uuid>/<name>`
+ * path shape — the caller just provides that key verbatim.
+ */
 export function getFileStorage(): StorageProvider {
-  return createR2Storage(env.FILES);
+  return createKVStorage(env.STORAGE, 'dl/');
 }

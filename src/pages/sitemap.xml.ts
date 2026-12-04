@@ -6,6 +6,8 @@ import { listCategories } from '../features/categories/db';
 import { listPublishedPages } from '../features/pages/db';
 import { catalogPath } from '../features/settings/home';
 import { publicOrigin } from '../features/http/origin';
+import { LOCALES, type Locale } from '../i18n/config';
+import { localizedPath } from '../i18n/url';
 
 export const prerender = false;
 
@@ -38,6 +40,27 @@ export function sitemapLocs(
   ];
 }
 
+/**
+ * Expand a list of canonical (unprefixed) absolute URLs into one entry per
+ * live locale. Each storefront route is served under `/{locale}`, so the
+ * sitemap must advertise every language variant — search engines otherwise
+ * only see the default. Query strings are preserved.
+ *
+ * Pure and exported so the rule is testable without standing up a request.
+ */
+export function localizedSitemapLocs(
+  locs: string[],
+  origin: string,
+  locales: readonly Locale[] = LOCALES,
+): string[] {
+  return locales.flatMap((locale) =>
+    locs.map((loc) => {
+      const url = new URL(loc, origin);
+      return new URL(localizedPath(locale, url.pathname) + url.search, origin).href;
+    }),
+  );
+}
+
 // Dynamic sitemap: storefront + every active product, category, and published page. Slugs are
 // URL-safe (a-z0-9-), so no XML escaping is needed.
 export const GET: APIRoute = async ({ url, locals }) => {
@@ -47,7 +70,12 @@ export const GET: APIRoute = async ({ url, locals }) => {
   const categories = await listCategories(env.DB);
   const pages = await listPublishedPages(env.DB);
 
-  const locs = sitemapLocs(origin, locals.settings?.homePage, { categories, products, pages });
+  const baseLocs = sitemapLocs(origin, locals.settings?.homePage, {
+    categories,
+    products,
+    pages,
+  });
+  const locs = localizedSitemapLocs(baseLocs, origin);
 
   const body = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

@@ -10,6 +10,9 @@ import {
   descendantIds,
 } from '../../../../features/categories/db';
 import { parsePublicId } from '../../../../features/ids/publicId';
+import TranslationForm from '../../../../features/translations/TranslationForm.astro';
+import { listAllTranslations } from '../../../../features/translations/db';
+import { translatableFields } from '../../../../features/translations/settings';
 
 // The route param is the cat_ public ID; numeric row ids are not accepted.
 const publicId = parsePublicId(Astro.params.id, 'category');
@@ -25,6 +28,8 @@ const parentOptions = flattenTree(buildTree(await listCategories(env.DB))).filte
   (o) => !blocked.has(o.id),
 );
 const error = Astro.url.searchParams.get('error');
+const saved = Astro.url.searchParams.get('saved');
+const translations = await listAllTranslations(env.DB, 'category', category.id);
 ---
 
 <AdminLayout title={`Edit ${category.name}`} active="categories">
@@ -36,5 +41,14 @@ const error = Astro.url.searchParams.get('error');
     category={category}
     parentOptions={parentOptions}
     error={error}
+  />
+  <TranslationForm
+    reference="category"
+    referenceId={category.public_id ?? ''}
+    fields={translatableFields('category')}
+    source={{ name: category.name }}
+    current={Object.fromEntries(translations)}
+    back={`/admin/categories/${category.public_id}/edit`}
+    saved={saved}
   />
 </AdminLayout>

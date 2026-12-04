@@ -1,5 +1,5 @@
 ---
-import type { CatalogPageModel } from '../../../../src/features/storefront/models';
+import type { CatalogPageModel, Translator } from '../../../../src/features/storefront/models';
 import CatalogSort from '../../../../src/features/storefront/controls/CatalogSort.astro';
 import CatalogPagination from '../../../../src/features/storefront/controls/CatalogPagination.astro';
 
@@ -11,9 +11,10 @@ import CatalogPagination from '../../../../src/features/storefront/controls/Cata
  */
 interface Props {
   model: CatalogPageModel;
+  t: Translator;
 }
 
-const { model } = Astro.props;
+const { model, t } = Astro.props;
 ---
 
 <section class="alt-catalog">
@@ -45,6 +46,6 @@ const { model } = Astro.props;
     </table>
   )}
 
-  <CatalogPagination model={model.pagination} class="alt-catalog__pages" />
-  <CatalogSort model={model.sort} class="alt-catalog__sort" />
+  <CatalogPagination model={model.pagination} class="alt-catalog__pages" t={t} />
+  <CatalogSort model={model.sort} class="alt-catalog__sort" t={t} />
 </section>

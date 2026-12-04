@@ -33,6 +33,9 @@ wrangler.jsonc.bak
 coverage/
 .overmind.sock
 
+# i18n translation cache (regenerable local-only state)
+.i18n-translate-cache.json
+
 # Logs
 *.log
 npm-debug.log*

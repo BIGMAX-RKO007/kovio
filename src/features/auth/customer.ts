@@ -4,6 +4,8 @@ import { getConfig } from '../../config';
 import { getSetting } from '../settings/db';
 import { getEmailProvider } from '../email';
 import { loginLinkEmail } from '../email/loginLink';
+import { localizedPath } from '../../i18n/url';
+import type { Locale } from '../../i18n/config';
 import { signToken, verifyToken } from './token';
 
 /**
@@ -42,12 +44,13 @@ export function isValidEmail(email: string): boolean {
  * record to enumerate). In dev the link is also logged so you can test without
  * email delivery.
  */
-export async function requestLogin(email: string, origin: string): Promise<void> {
+export async function requestLogin(email: string, origin: string, locale?: Locale): Promise<void> {
   const secret = env.AUTH_SECRET;
   if (!secret) return;
   const addr = normalize(email);
   const token = await signToken(addr, secret, MAGIC_TTL, now());
-  const link = `${origin}/account/verify?token=${encodeURIComponent(token)}`;
+  const verifyPath = `/account/verify?token=${encodeURIComponent(token)}`;
+  const link = `${origin}${locale ? localizedPath(locale, verifyPath) : verifyPath}`;
 
   if (import.meta.env.DEV) console.log(`[magic-link] ${addr} → ${link}`);
 

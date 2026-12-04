@@ -1,0 +1,151 @@
+---
+import { createTranslator } from '../../../i18n/ui.ts';
+import { DEFAULT_LOCALE } from '../../../i18n/config.ts';
+import { localizedPath } from '../../../i18n/url.ts';
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = createTranslator(locale);
+import { env } from 'cloudflare:workers';
+import Layout from '../../../layouts/Layout.astro';
+import {
+  getCategoryBySlug,
+  ancestors,
+  listCategories,
+  childrenOf,
+  productsInCategory,
+  countProductsInCategory,
+} from '../../../features/categories/db.ts';
+import ProductCard from '#theme/ProductCard.astro';
+import { buildProductCard } from '../../../features/storefront/productCard.ts';
+import { getConfig } from '../../../config.ts';
+import { orderByClause, parseStoreSortQuery } from '../../../features/products/sort.ts';
+import {
+  MAX_PUBLIC_PAGE,
+  paginate,
+  queryHref,
+} from '../../../pagination.ts';
+import Pagination from '../../../components/Pagination.astro';
+import CatalogSort from '../../../features/storefront/controls/CatalogSort.astro';
+import { buildSortModel } from '../../../features/storefront/catalog.ts';
+import { catalogPath } from '../../../features/settings/home.ts';
+import { addCacheTags, productCacheTags } from '../../../features/cache/tags.ts';
+import { listTranslations, applyTranslations, translatableFields } from '../../../features/translations';
+import {
+  fallbackCurrency,
+  priceContextFor,
+  withDisplayPrices,
+} from '../../../features/currency';
+
+const { slug } = Astro.params;
+const category = slug ? await getCategoryBySlug(env.DB, slug) : null;
+
+if (!category) {
+  return new Response(t('store.order.not_found'), { status: 404 });
+}
+
+const { sort, dir } = parseStoreSortQuery(
+  Astro.url.searchParams.get('sort'),
+  Astro.url.searchParams.get('dir'),
+);
+const order = orderByClause(sort, dir);
+
+const PAGE_SIZE = 24;
+const [trailRows, categoryRows, total] = await Promise.all([
+  ancestors(env.DB, category.id),
+  listCategories(env.DB),
+  countProductsInCategory(env.DB, category.id),
+]);
+// Localize every category name shown here: the current category (title + h1),
+// the breadcrumb trail, and the subcategory links. One batched lookup covers
+// all of them; missing translations fall back to the source name.
+const allCategoryIds = Array.from(
+  new Set([category.id, ...trailRows.map((c) => c.id), ...categoryRows.map((c) => c.id)]),
+);
+const categoryTx = await listTranslations(env.DB, 'category', allCategoryIds, locale);
+const txFields = translatableFields('category');
+const localizedCategories = applyTranslations(categoryRows, (c) => c.id, txFields, categoryTx);
+const trail = applyTranslations(trailRows, (c) => c.id, txFields, categoryTx);
+const localizedCategory = applyTranslations([category], (c) => c.id, txFields, categoryTx)[0];
+const subcats = childrenOf(localizedCategories, category.id);
+const { page, offset, totalPages } = paginate(
+  Astro.url.searchParams,
+  total,
+  PAGE_SIZE,
+  MAX_PUBLIC_PAGE,
+);
+const products = await productsInCategory(env.DB, category.id, PAGE_SIZE, offset, order);
+addCacheTags(Astro.response.headers, productCacheTags(products.map((product) => product.public_id)));
+const config = getConfig();
+const displayCurrency = Astro.locals.displayCurrency ?? fallbackCurrency(config.currency);
+const priced = await withDisplayPrices(
+  products,
+  priceContextFor(env.DB, config.currency, displayCurrency),
+);
+// Presentation models are built here, where the store's image settings are
+// known; only the first card is the LCP image.
+const cards = priced.map((product, i) =>
+  buildProductCard(product, {
+    locale,
+    baseUrl: config.images.baseUrl,
+    currency: displayCurrency.code,
+    delivery: Astro.locals.settings?.imageDelivery,
+    sizes: '(min-width: 1024px) 352px, calc(50vw - 36px)',
+    priority: i === 0,
+  }),
+);
+const base = Astro.url.pathname;
+const hrefFor = (p: number) =>
+  queryHref(base, {
+    sort: sort === 'newest' ? undefined : sort,
+    dir: dir === 'desc' ? undefined : dir,
+    page: p > 1 ? p : undefined,
+  });
+// The catalog is at / until the home page is pointed elsewhere.
+const shopHref = localizedPath(locale, catalogPath(Astro.locals.settings?.homePage));
+---
+
+<Layout title={localizedCategory.name}>
+  <nav class="mb-4 flex flex-wrap gap-x-2 text-xs uppercase tracking-widest text-faint">
+    <a href={shopHref} class="hover:text-brand">{t('store.catalog.shop')}</a>
+    {
+      trail.map((c) => (
+        <span class="flex gap-x-2">
+          <span aria-hidden="true">/</span>
+          <a href={localizedPath(locale, `/categories/${c.slug}`)} class="hover:text-brand">
+            {c.name}
+          </a>
+        </span>
+      ))
+    }
+  </nav>
+
+  <h1 class="mb-8 font-serif text-4xl tracking-tight sm:text-5xl">{localizedCategory.name}</h1>
+
+  {
+    subcats.length > 0 && (
+      <div class="mb-12 flex flex-wrap gap-x-6 gap-y-2 text-xs uppercase tracking-widest text-muted">
+        {subcats.map((c) => (
+          <a
+            href={localizedPath(locale, `/categories/${c.slug}`)}
+            class="border-b border-transparent pb-0.5 hover:border-brand hover:text-brand"
+          >
+            {c.name}
+          </a>
+        ))}
+      </div>
+    )
+  }
+
+  <CatalogSort model={buildSortModel(base, sort, dir)} t={t} />
+
+  {products.length === 0 && <p class="text-muted">{t('store.catalog.no_products')}</p>}
+
+  <ul class="grid grid-cols-2 gap-x-6 gap-y-12 lg:grid-cols-3">
+    {
+      cards.map((card, i) => (
+        <ProductCard card={card} index={i} t={t} />
+      ))
+    }
+  </ul>
+
+  <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} />
+</Layout>

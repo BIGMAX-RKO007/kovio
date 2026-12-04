@@ -7,6 +7,8 @@ import { listProducts, countProducts } from '../features/products/db';
 import { listCategories } from '../features/categories/db';
 import { listPublishedPages } from '../features/pages/db';
 import { publicOrigin } from '../features/http/origin';
+import { LOCALES, type Locale } from '../i18n/config';
+import { localizedPath } from '../i18n/url';
 
 export const prerender = false;
 
@@ -31,21 +33,36 @@ export const GET: APIRoute = async ({ url }) => {
   const categories = await listCategories(env.DB);
   const pages = await listPublishedPages(env.DB);
 
-  const productLines = products.map((p) => {
+  // Storefront content is served under every live locale (`/{locale}/...`), so
+  // agents must be able to reach each language variant. API endpoints under
+  // "For agents" stay unprefixed — they are locale-agnostic by design.
+  const localeHrefs = (path: string): { locale: Locale; href: string }[] =>
+    LOCALES.map((locale) => ({ locale, href: `${origin}${localizedPath(locale, path)}` }));
+
+  const productLines = products.flatMap((p) => {
     const desc = oneLine(p.description ? markdownExcerpt(p.description, 300) : null);
     // This whole-catalog response carries coarse tags, so checkout-frequency
     // product-tag purges cannot keep stock honest here. Omit availability; the
     // catalog API and checkout resolve it through product-scoped/live reads.
-    return `- [${linkText(p.name)}](${origin}/products/${p.slug}): ${formatPrice(p.price_cents, currency)}${desc ? ` — ${desc}` : ''}`;
+    const meta = `${formatPrice(p.price_cents, currency)}${desc ? ` — ${desc}` : ''}`;
+    return localeHrefs(`/products/${p.slug}`).map(
+      ({ locale, href }) => `- [${linkText(p.name)} · ${locale}](${href}): ${meta}`,
+    );
   });
 
-  const categoryLines = categories.map(
-    (c) => `- [${linkText(c.name)}](${origin}/categories/${c.slug})`,
+  const categoryLines = categories.flatMap((c) =>
+    localeHrefs(`/categories/${c.slug}`).map(
+      ({ locale, href }) => `- [${linkText(c.name)} · ${locale}](${href})`,
+    ),
   );
 
   // Merchant-authored informational pages (shipping, returns, policies) — the
   // context an agent needs that the catalog itself doesn't carry.
-  const pageLines = pages.map((p) => `- [${linkText(p.title)}](${origin}/pages/${p.slug})`);
+  const pageLines = pages.flatMap((p) =>
+    localeHrefs(`/pages/${p.slug}`).map(
+      ({ locale, href }) => `- [${linkText(p.title)} · ${locale}](${href})`,
+    ),
+  );
 
   // Optional: this store's MCP endpoint, when one is deployed. The MCP server is
   // a SEPARATE Worker whose hostname the storefront cannot derive — they share a

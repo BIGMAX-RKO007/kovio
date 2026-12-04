@@ -1,10 +1,13 @@
 ---
+import type { Translator } from '../models';
+const t = Astro.props.t;
 /**
  * The account link. Thin, but it keeps the destination upstream: account URLs
  * are guarded by middleware, and a template inventing its own path would send
  * shoppers somewhere that redirects.
  */
 interface Props {
+  t: Translator;
   href: string;
   class?: string;
 }
@@ -12,4 +15,4 @@ interface Props {
 const { href, class: className = 'hover:text-brand' } = Astro.props;
 ---
 
-<a href={href} class={className}>Account</a>
+<a href={href} class={className}>{t('store.nav.account')}</a>

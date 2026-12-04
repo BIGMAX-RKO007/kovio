@@ -1,5 +1,6 @@
 ---
-import type { StorefrontSortModel } from '../models';
+import type { StorefrontSortModel, Translator } from '../models';
+const t = Astro.props.t;
 
 /**
  * Sort controls. The hrefs arrive already built — including the direction flip
@@ -8,6 +9,7 @@ import type { StorefrontSortModel } from '../models';
  * to the cache.
  */
 interface Props {
+  t: Translator;
   model: StorefrontSortModel;
   class?: string;
 }
@@ -17,10 +19,16 @@ const {
   class: className =
     'mb-8 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-xs uppercase tracking-widest text-muted',
 } = Astro.props;
+
+const SORT_KEYS = {
+  newest: 'store.sort.newest',
+  price: 'store.sort.price',
+  name: 'store.sort.name',
+} as const;
 ---
 
 <div class={className}>
-  <span>Sort</span>
+  <span>{t('store.sort.label')}</span>
   {
     model.options.map((option) => (
       <a
@@ -28,7 +36,7 @@ const {
         aria-current={option.current ? 'true' : undefined}
         class={`hover:text-brand ${option.current ? 'text-brand' : ''}`}
       >
-        {option.label}
+        {t(SORT_KEYS[option.sort as keyof typeof SORT_KEYS] ?? 'store.sort.label')}
         {option.direction === 'asc' ? ' ↑' : option.direction === 'desc' ? ' ↓' : ''}
       </a>
     ))

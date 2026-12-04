@@ -1,4 +1,9 @@
 ---
+import { createTranslator } from '../../../i18n/ui';
+import { DEFAULT_LOCALE } from '../../../i18n/config';
+import { localizedPath } from '../../../i18n/url';
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = createTranslator(locale);
 import { renderSVG } from 'uqr';
 import { formatPrice } from '../../../config';
 import type { PendingPayment } from '../lightning/pending';
@@ -27,29 +32,28 @@ const expiresAtMs = pending.expires_at ? Date.parse(pending.expires_at) : null;
 {
   expired ? (
     <div class="mx-auto max-w-md text-center">
-      <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">Invoice expired</h1>
-      <p class="mb-6 text-sm text-muted">
-        This Lightning invoice is no longer payable and you weren't charged. Start a new
-        checkout to try again.
+      <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">{t('store.payment.invoice_expired')}</h1>
+      <p class="mb-6 text-sm text-muted">{t('store.payment.invoice_expired_body')}
       </p>
       <a
-        href="/cart"
+        href={localizedPath(locale, '/cart')}
         class="inline-block rounded-md bg-brand px-5 py-2.5 text-sm font-medium text-on-brand hover:bg-brand-hover"
-      >
-        Back to cart
+      >{t('store.cart.back_plain')}
       </a>
     </div>
   ) : (
     <Fragment>
       <div class="mx-auto max-w-md text-center">
-        <h1 class="mb-1 font-serif text-3xl tracking-tight sm:text-4xl">Pay with Lightning</h1>
+        <h1 class="mb-1 font-serif text-3xl tracking-tight sm:text-4xl">{t('store.payment.lightning_short')}</h1>
         <p class="mb-1 text-3xl font-bold tabular-nums">{sats} sats</p>
-        <p class="mb-6 text-sm text-muted">{fiat} · scan or tap to pay</p>
+        <p class="mb-6 text-sm text-muted">
+          {t('store.payment.scan_to_pay', { amount: fiat })}
+        </p>
 
         <a
           href={lightningUri}
           class="block rounded-xl border border-line bg-surface p-4"
-          aria-label="Open in Lightning wallet"
+          aria-label={t('store.payment.open_in_wallet')}
         >
           <div
             class="mx-auto aspect-square w-full max-w-[18rem] rounded-lg bg-surface p-2 [&>svg]:h-full [&>svg]:w-full"
@@ -58,8 +62,7 @@ const expiresAtMs = pending.expires_at ? Date.parse(pending.expires_at) : null;
         </a>
 
         <div class="mt-4 text-left">
-          <label class="mb-1 block text-xs font-medium text-muted" for="invoice">
-            Lightning invoice
+          <label class="mb-1 block text-xs font-medium text-muted" for="invoice">{t('store.payment.invoice')}
           </label>
           <div class="flex gap-2">
             <input
@@ -73,18 +76,15 @@ const expiresAtMs = pending.expires_at ? Date.parse(pending.expires_at) : null;
               data-copy
               data-invoice={bolt11}
               class="shrink-0 rounded-md bg-brand px-3 py-2 text-sm font-medium text-on-brand hover:bg-brand-hover"
-            >
-              Copy
+            >{t('store.payment.copy')}
             </button>
           </div>
         </div>
 
-        <a href={lightningUri} class="mt-4 inline-block text-sm font-medium text-accent">
-          Open in wallet →
+        <a href={lightningUri} class="mt-4 inline-block text-sm font-medium text-accent">{t('store.payment.open_wallet')}
         </a>
 
-        <p class="mt-6 text-xs text-faint" data-status>
-          Waiting for payment… this page updates automatically.
+        <p class="mt-6 text-xs text-faint" data-status>{t('store.payment.waiting')}
         </p>
       </div>
 

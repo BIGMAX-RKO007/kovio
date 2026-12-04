@@ -4,6 +4,8 @@ import { requirePublicId } from '../catalog/serialize';
 import { stockState } from '../products/stock';
 import { formatMoney } from '../../money';
 import type { ProductCardModel, StorefrontImage } from './models';
+import { localizedPath } from '../../i18n/url';
+import type { Locale } from '../../i18n/config';
 
 /**
  * Builders that turn authoritative product data into the presentation models
@@ -56,6 +58,8 @@ export function buildStorefrontImage(
 }
 
 export interface ProductCardOptions extends StorefrontImageOptions {
+  /** Locale prefix for the resolved product URL. */
+  locale: Locale;
   /**
    * Currency to format the price in. Required, not defaulted: a default would
    * either read the store config — making this builder binding-aware, which is
@@ -77,7 +81,7 @@ export function buildProductCard(
   return {
     id: requirePublicId(product.public_id, product.id, 'product'),
     name: product.name,
-    href: `/products/${product.slug}`,
+    href: localizedPath(options.locale, `/products/${product.slug}`),
     image: buildStorefrontImage(product.image_key, product.name, options),
     // The store's currency, not the row's: a product row can carry a legacy
     // currency, and the catalog has always displayed one consistent currency.

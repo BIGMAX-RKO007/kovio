@@ -1,8 +1,9 @@
 ---
-import type { ProductDetailModel, ProductPurchaseModel } from '../../features/storefront/models';
+import type { ProductDetailModel, ProductPurchaseModel, Translator } from '../../features/storefront/models';
 import ProductCard from './ProductCard.astro';
 import ProductGallery from '../../features/storefront/controls/ProductGallery.astro';
 import ProductPurchaseForm from '../../features/storefront/controls/ProductPurchaseForm.astro';
+const t = Astro.props.t;
 
 /**
  * Studio — the work, then the label.
@@ -16,6 +17,7 @@ import ProductPurchaseForm from '../../features/storefront/controls/ProductPurch
  * baselines, the same treatment as the wall.
  */
 interface Props {
+  t: Translator;
   model: ProductDetailModel;
   purchase: ProductPurchaseModel;
 }
@@ -40,14 +42,14 @@ const { model, purchase } = Astro.props;
 
 <div class="mt-8 grid gap-x-16 gap-y-12 pb-8 lg:grid-cols-12">
   <div class="reveal lg:col-span-7">
-    <ProductGallery images={model.images} hero={model.heroImage} soldOut={model.soldOut} />
+    <ProductGallery t={t} images={model.images} hero={model.heroImage} soldOut={model.soldOut} />
   </div>
 
   <div class="reveal lg:col-span-4 lg:col-start-9" style="animation-delay:120ms">
     {
       model.categories.length > 0 && (
         <nav
-          aria-label="Categories"
+          aria-label={t('store.catalog.categories')}
           class="mb-7 flex flex-wrap gap-x-5 gap-y-1 text-[10px] font-medium uppercase tracking-[0.2em] text-brand"
         >
           {model.categories.map((category) => (
@@ -62,7 +64,7 @@ const { model, purchase } = Astro.props;
     <h1 class="font-serif text-[clamp(2.4rem,4.4vw,4rem)] font-normal leading-[0.95] tracking-[-0.03em]">
       {model.name}
     </h1>
-    {model.digitalDelivery && <p class="mt-3 text-xs uppercase tracking-[0.2em] text-brand">Digital download</p>}
+    {model.digitalDelivery && <p class="mt-3 text-xs uppercase tracking-[0.2em] text-brand">{t('store.product.digital_download')}</p>}
 
     <p
       class="mt-6 text-sm tracking-[0.12em] text-[color:var(--studio-muted)]"
@@ -74,7 +76,7 @@ const { model, purchase } = Astro.props;
       {model.formattedPrice}
     </p>
 
-    {model.lowStock && <p data-low-stock class="mt-2 text-xs tracking-[0.16em] text-brand">Low stock</p>}
+    {model.lowStock && <p data-low-stock class="mt-2 text-xs tracking-[0.16em] text-brand">{t('store.product.low_stock')}</p>}
 
     {
       model.descriptionHtml && (
@@ -82,7 +84,7 @@ const { model, purchase } = Astro.props;
       )
     }
 
-    <ProductPurchaseForm model={purchase} />
+    <ProductPurchaseForm t={t} model={purchase} />
 
     <button
       type="button"
@@ -94,7 +96,7 @@ const { model, purchase } = Astro.props;
         <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
         <line x1="8.6" y1="13.5" x2="15.4" y2="17.5" /><line x1="15.4" y1="6.5" x2="8.6" y2="10.5" />
       </svg>
-      <span data-share-label>Share</span>
+      <span data-share-label>{t('store.product.share')}</span>
     </button>
   </div>
 </div>
@@ -102,12 +104,11 @@ const { model, purchase } = Astro.props;
 {
   model.related.length > 0 && (
     <section class="border-t border-line py-16">
-      <h2 class="mb-12 text-[10px] font-medium uppercase tracking-[0.32em] text-[color:var(--studio-muted)]">
-        You may also like
+      <h2 class="mb-12 text-[10px] font-medium uppercase tracking-[0.32em] text-[color:var(--studio-muted)]">{t('store.product.you_may_also_like')}
       </h2>
       <ul class="studio-story grid grid-cols-2 gap-x-8 gap-y-12 lg:grid-cols-4">
         {model.related.map((card, i) => (
-          <ProductCard card={card} index={i} headingLevel="h3" />
+          <ProductCard t={t} card={card} index={i} headingLevel="h3" />
         ))}
       </ul>
     </section>

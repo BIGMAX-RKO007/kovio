@@ -1,8 +1,9 @@
 ---
-import type { CatalogPageModel } from '../../features/storefront/models';
+import type { CatalogPageModel, Translator } from '../../features/storefront/models';
 import ProductCard from './ProductCard.astro';
 import CatalogSort from '../../features/storefront/controls/CatalogSort.astro';
 import CatalogPagination from '../../features/storefront/controls/CatalogPagination.astro';
+const t = Astro.props.t;
 
 /**
  * Market — the catalogue as a working surface.
@@ -12,11 +13,12 @@ import CatalogPagination from '../../features/storefront/controls/CatalogPaginat
  * without scrolling past a masthead. The grid runs five across on 1px
  * hairlines rather than gutters: the tiles read as one continuous table.
  *
- * <CatalogSort> and <CatalogPagination> are restyled through `class` only. The
+ * <CatalogSort t={t}> and <CatalogPagination t={t}> are restyled through `class` only. The
  * hrefs they carry encode the catalogue's query semantics — which pages exist,
  * which URL is canonical — and rebuilding them here would fork that.
  */
 interface Props {
+  t: Translator;
   model: CatalogPageModel;
 }
 
@@ -29,7 +31,7 @@ const chip =
   class="-mx-4 flex flex-wrap items-center gap-2 border-y border-line bg-[color:var(--market-surface)] px-4 py-2"
 >
   {model.categories.map((category) => <a href={category.href} class={chip}>{category.text}</a>)}
-  <CatalogSort
+  <CatalogSort t={t}
     model={model.sort}
     class="ml-auto flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wide text-[color:var(--market-muted)]"
   />
@@ -47,8 +49,7 @@ const chip =
   /* role="status" is the contract, not the wording: an empty catalogue must
      announce itself rather than rendering a blank grid. */
   model.products.length === 0 && (
-    <p role="status" class="border border-line bg-[color:var(--market-surface)] p-6 text-sm">
-      Nothing here yet. Check back shortly.
+    <p role="status" class="border border-line bg-[color:var(--market-surface)] p-6 text-sm">{t('store.catalog.empty_market')}
     </p>
   )
 }
@@ -57,13 +58,13 @@ const chip =
   model.products.length > 0 && (
     <ul class="-mx-4 grid grid-cols-2 gap-px border-y border-line bg-line sm:grid-cols-3 lg:grid-cols-5">
       {model.products.map((card, i) => (
-        <ProductCard card={card} index={i} />
+        <ProductCard t={t} card={card} index={i} />
       ))}
     </ul>
   )
 }
 
-<CatalogPagination
+<CatalogPagination t={t}
   model={model.pagination}
   class="mt-6 flex items-center justify-center gap-1 font-serif text-xs"
 />

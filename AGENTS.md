@@ -5,6 +5,29 @@ small, full-Cloudflare ecommerce store (Astro 7 SSR on Workers + D1 + R2 +
 Stripe / Lightning). Read this before editing. It's the map, the rules, the
 recipes, and the traps.
 
+## AI 协作规则（跨会话）
+
+开始开发前，先阅读 `../ai-hub/docs/02-routing-rules.md` 和
+`../ai-hub/docs/03-model-capability.md`。如需修改协作方式或模型路由，再阅读
+`../ai-hub/docs/01-architecture.md` 与 `../ai-hub/docs/04-decisions.md`，并先更新 ADR。
+
+- 当前云端 agent 负责需求澄清、架构、跨文件修改、疑难排障和最终验收；不要把整个开发任务盲目转交本地模型。
+- 确定性、重复、批量子任务优先使用 L0 脚本；可复用脚本放入 `scripts/`。动手前先查 `../ai-hub/REGISTRY.md` 与现有 `scripts/`：有就复用，只差参数就参数化，没有才新建，新建后登记回该表。
+- 固定结构的语义子任务可使用 L1；编码与结构化生成默认使用 `local-code`（gemma4），需要深度推理时才使用 `local-heavy`（gpt-oss:20b，必须 `thinking:false` 且 `max_tokens>=6000`）。
+- 行为保持型重构、跨文件改造和模糊需求由当前云端 agent 处理，不交给本地模型反复试错。
+- 本地模型通过既有 LiteLLM 网关调用，凭据不得写入仓库；所有本地产出必须经测试、typecheck 或 schema 校验，失败时升级给当前 agent，不盲目重试。
+- 新形成的稳定规则与踩坑经验必须回写到本文件或 `../ai-hub/docs/`，不能只留在会话中。
+- 每次更新仍须遵守本项目的 `npm run verify` 验收与 `UPDATE.md` 记录约定。
+
+### 单任务执行循环（每个 todolist 任务都走这 6 步）
+
+1. **定题**：从 `todolist.md` 取一个模块，先写清「做什么 / 不做什么 / 验收标准」，格式参考 `i18n-plan.md`。范围不清先问，不猜。
+2. **摸现状**：读相关源码与迁移，列出受影响文件和数据表。此步只读不写。
+3. **拆分**：确定性重复部分 → `scripts/` 脚本；结构固定的语义子任务 → L1；编码/结构化生成 → `local-code`；跨文件改造、行为保持型重构、模糊需求 → 云端 agent 自己做。
+4. **实施**：小步改，每步 `nvm use 22` + `npm run verify`。验证不过就回退，不在失败上叠加修补。
+5. **验收**：`npm run verify` 全绿，再走一遍关键路径（dev/preview 实测或 Local Explorer 查数据）。本地模型产出未经校验一律不算完成。
+6. **收口**：`UPDATE.md` 记一条（原因/内容/结果），`todolist.md` 更新状态，新踩坑经验回写本文件或 `../ai-hub/docs/`。
+
 ## The loop (run this constantly)
 
 ```sh

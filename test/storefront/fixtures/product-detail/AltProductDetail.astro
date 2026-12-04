@@ -2,6 +2,7 @@
 import type {
   ProductDetailModel,
   ProductPurchaseModel,
+  Translator,
 } from '../../../../src/features/storefront/models';
 import ProductGallery from '../../../../src/features/storefront/controls/ProductGallery.astro';
 import ProductPurchaseForm from '../../../../src/features/storefront/controls/ProductPurchaseForm.astro';
@@ -19,9 +20,10 @@ import ProductPurchaseForm from '../../../../src/features/storefront/controls/Pr
 interface Props {
   model: ProductDetailModel;
   purchase: ProductPurchaseModel;
+  t: Translator;
 }
 
-const { model, purchase } = Astro.props;
+const { model, purchase, t } = Astro.props;
 ---
 
 <article class="alt-detail">
@@ -31,9 +33,10 @@ const { model, purchase } = Astro.props;
     {model.formattedPrice}
   </p>
 
-  <ProductPurchaseForm model={purchase} />
+  <ProductPurchaseForm model={purchase} t={t} />
 
   <ProductGallery
+    t={t}
     images={model.images}
     hero={model.heroImage}
     soldOut={model.soldOut}

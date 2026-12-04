@@ -27,6 +27,18 @@ import {
 import { addCacheTags, responseCacheTags } from './features/cache/tags';
 import { normalizeSearchQuery } from './features/search/query';
 import { isForbiddenFormOrigin } from './features/auth/formOrigin';
+import { resolveLocale } from './i18n/resolve';
+import { localizedPath, stripLocale } from './i18n/url';
+import {
+  CURRENCIES_SQL,
+  CURRENCY_COOKIE,
+  parseCurrencies,
+  resolveCurrency,
+  withBaseCurrency,
+  fallbackCurrency,
+  type CurrencyRow,
+} from './features/currency';
+import { getConfig } from './config';
 
 /**
  * Admin auth gate. Protects BOTH the admin UI (`/admin/*`) and the admin API
@@ -68,7 +80,7 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
   // Runtime settings overlay (store name etc.) — only for HTML page requests, so
   // the storefront/admin can reflect wizard-set values without a redeploy. APIs and
   // static assets skip it (one indexed D1 read per page, not per asset/API call).
-  const path = context.url.pathname;
+  const path = stripLocale(context.url.pathname).path;
   const isDocument =
     !path.startsWith('/api/') &&
     !path.startsWith('/_') &&
@@ -80,9 +92,12 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
     const wantsMenus = !path.startsWith('/admin');
     try {
       if (wantsMenus) {
-        const [settings, menus] = await env.DB.batch<Record<string, string>>([
+        // Third read rides the same batch: the header's currency picker and the
+        // price conversion both need the rows, and one round trip is already paid.
+        const [settings, menus, currencies] = await env.DB.batch<Record<string, unknown>>([
           env.DB.prepare(STORE_SETTINGS_SQL),
           env.DB.prepare(MENU_ITEMS_SQL),
+          env.DB.prepare(CURRENCIES_SQL),
         ]);
         context.locals.settings = parseStoreSettings(
           (settings.results ?? []) as Array<{ key: string; value: string }>,
@@ -90,6 +105,16 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
         context.locals.menus = groupMenus(
           (menus.results ?? []) as unknown as MenuItemRow[],
           context.locals.settings.homePage,
+        );
+        const base = getConfig().currency;
+        context.locals.currencies = withBaseCurrency(
+          parseCurrencies((currencies?.results ?? []) as Array<Partial<CurrencyRow>>),
+          base,
+        );
+        context.locals.displayCurrency = resolveCurrency(
+          context.locals.currencies,
+          context.cookies.get(CURRENCY_COOKIE)?.value,
+          base,
         );
       } else {
         context.locals.settings = await getStoreSettings(env.DB);
@@ -105,6 +130,15 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
         context.locals.menus = EMPTY_MENUS;
       } catch {
         // Settings table missing too → fall back to build-time defaults.
+      }
+      if (wantsMenus) {
+        const base = getConfig().currency;
+        context.locals.currencies = [fallbackCurrency(base)];
+        context.locals.displayCurrency = resolveCurrency(
+          context.locals.currencies,
+          context.cookies.get(CURRENCY_COOKIE)?.value,
+          base,
+        );
       }
     }
   }
@@ -222,10 +256,12 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
 }
 
 async function route(context: APIContext, next: MiddlewareNext): Promise<Response> {
-  const path = context.url.pathname;
+  const path = stripLocale(context.url.pathname).path;
   const productError = path.startsWith('/products/') && context.url.searchParams.has('error');
+  const policyUrl = new URL(context.url);
+  policyUrl.pathname = path;
 
-  let response = isForbiddenFormOrigin(context.request, context.url)
+  let response = isForbiddenFormOrigin(context.request, policyUrl)
     ? new Response(`Cross-site ${context.request.method} form submissions are forbidden`, {
         status: 403,
       })
@@ -296,6 +332,30 @@ function withSecurityHeaders(res: Response): Response {
   }
 }
 
+// 这些路径不分语言：后台、API、图片、Astro 资源、店主用的 payment-setup、站点级文件。
+const NON_LOCALIZED =
+  /^\/(?:admin|api|images|cdn-cgi|_astro|_image|_server-islands|_|@|payment-setup|robots\.txt|sitemap\.xml|llms\.txt|favicon\.ico)(?:[/?]|$)/;
+
+function needsLocalePrefix(pathname: string): boolean {
+  if (pathname === '/404' || NON_LOCALIZED.test(pathname)) return false;
+  const last = pathname.slice(pathname.lastIndexOf('/') + 1);
+  return !last.includes('.'); // 静态文件不带语言前缀
+}
+
 export const onRequest = defineMiddleware(async (context, next) => {
+  const { locale, path } = stripLocale(context.url.pathname);
+  if (!locale && needsLocalePrefix(context.url.pathname)) {
+    const target = resolveLocale(context.request);
+    return withSecurityHeaders(context.redirect(`${localizedPath(target, path)}${context.url.search}`, 302));
+  }
+  context.locals.locale = locale ?? resolveLocale(context.request);
+  // 记住用户实际访问的语言，后续无前缀跳转/支付回跳不会丢语言。
+  if (locale && context.cookies.get('lang')?.value !== locale) {
+    context.cookies.set('lang', locale, {
+      path: '/',
+      maxAge: 60 * 60 * 24 * 365,
+      sameSite: 'lax',
+    });
+  }
   return withSecurityHeaders(await route(context, next));
 });

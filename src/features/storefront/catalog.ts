@@ -1,11 +1,15 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { listProducts, countProducts } from '../products/db';
 import { listCategories, childrenOf } from '../categories/db';
+import { listTranslations, applyTranslations, translatableFields } from '../translations';
 import { orderByClause, parseStoreSortQuery, STORE_SORTS } from '../products/sort';
 import { MAX_PUBLIC_PAGE, paginate, queryHref } from '../../pagination';
 import { addCacheTags, productCacheTags } from '../cache/tags';
 import type { ImageDelivery } from '../products/image';
 import { buildProductCard } from './productCard';
+import { withDisplayPrices, type DisplayPriceContext } from '../currency';
+import { localizedPath } from '../../i18n/url';
+import type { Locale } from '../../i18n/config';
 import type {
   CatalogPageModel,
   StorefrontPaginationItem,
@@ -45,6 +49,7 @@ export function buildSortModel(base: string, sort: string, dir: 'asc' | 'desc'):
       // natural direction (price ascending, newest descending).
       const nextDir = current ? (dir === 'asc' ? 'desc' : 'asc') : option.dir;
       return {
+        sort: option.sort,
         label: option.label,
         href: queryHref(base, { sort: option.sort, dir: nextDir }),
         current,
@@ -103,6 +108,7 @@ export function buildPaginationModel(
 }
 
 export interface CatalogPageOptions {
+  locale: Locale;
   /** The path currently rendering — sort and page links stay on it, so the
    *  catalog works at both `/` and `/products` without hardcoding either. */
   base: string;
@@ -111,8 +117,8 @@ export interface CatalogPageOptions {
   responseHeaders: Headers;
   imageBaseUrl: string;
   delivery: ImageDelivery | undefined;
-  /** The store's configured currency, for price display. */
-  currency: string;
+  /** Display currency + conversion/override lookup for card prices. */
+  price: DisplayPriceContext;
   eyebrow: string;
   heading: string;
 }
@@ -128,13 +134,44 @@ export async function loadCatalogPage(
   const order = orderByClause(sort, dir);
 
   const [total, categories] = await Promise.all([countProducts(db), listCategories(db)]);
+  // Localize category names for the current locale. The main table is the
+  // source of truth (English seed); the translation table overrides field by
+  // field, and any missing translation falls back to the main-table value.
+  const categoryTx = await listTranslations(
+    db,
+    'category',
+    categories.map((c) => c.id),
+    options.locale,
+  );
+  const localizedCategories = applyTranslations(
+    categories,
+    (c) => c.id,
+    translatableFields('category'),
+    categoryTx,
+  );
   const { page, offset, totalPages } = paginate(
     options.searchParams,
     total,
     PAGE_SIZE,
     MAX_PUBLIC_PAGE,
   );
-  const products = await listProducts(db, PAGE_SIZE, offset, order);
+  const rawProducts = await listProducts(db, PAGE_SIZE, offset, order);
+  // Localize card titles/descriptions on the same principle as categories.
+  const productTx = await listTranslations(
+    db,
+    'product',
+    rawProducts.map((p) => p.id),
+    options.locale,
+  );
+  const products = applyTranslations(
+    rawProducts,
+    (p) => p.id,
+    translatableFields('product'),
+    productTx,
+  );
+  // Prices are converted (or looked up) before the card builder sees them, so
+  // the builder stays a pure row → card mapping.
+  const pricedProducts = await withDisplayPrices(products, options.price);
 
   addCacheTags(
     options.responseHeaders,
@@ -144,15 +181,16 @@ export async function loadCatalogPage(
   return {
     eyebrow: options.eyebrow,
     heading: options.heading,
-    categories: childrenOf(categories, null).map((category) => ({
+    categories: childrenOf(localizedCategories, null).map((category) => ({
       text: category.name,
-      href: `/categories/${category.slug}`,
+      href: localizedPath(options.locale, `/categories/${category.slug}`),
     })),
-    products: products.map((product, index) =>
+    products: pricedProducts.map((product, index) =>
       buildProductCard(product, {
+        locale: options.locale,
         baseUrl: options.imageBaseUrl,
         delivery: options.delivery,
-        currency: options.currency,
+        currency: options.price.display,
         sizes: CARD_SIZES,
         // Only the first card is the page's likely LCP image.
         priority: index === 0,

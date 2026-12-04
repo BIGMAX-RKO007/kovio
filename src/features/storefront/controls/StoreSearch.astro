@@ -1,4 +1,6 @@
 ---
+import type { Translator } from '../models';
+const t = Astro.props.t;
 /**
  * The storefront search form. Owns the GET method, the `q` field name, the
  * search landmark role, and the accessible label — the parts that make search
@@ -12,6 +14,7 @@
  * pass anything are unaffected.
  */
 interface Props {
+  t: Translator;
   action: string;
   query: string;
   class?: string;
@@ -34,8 +37,8 @@ const {
     type="search"
     name="q"
     value={query}
-    placeholder="Search"
-    aria-label="Search products"
+    placeholder={t('store.nav.search')}
+    aria-label={t('store.nav.search_products')}
     class={inputClass}
   />
 </form>

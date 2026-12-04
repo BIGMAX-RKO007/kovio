@@ -1,5 +1,5 @@
 ---
-import type { StorefrontShellModel } from '../../../../src/features/storefront/models';
+import type { StorefrontShellModel, Translator } from '../../../../src/features/storefront/models';
 import StoreNav from '../../../../src/features/storefront/controls/StoreNav.astro';
 import StoreSearch from '../../../../src/features/storefront/controls/StoreSearch.astro';
 import StoreCartControl from '../../../../src/features/storefront/controls/StoreCartControl.astro';
@@ -14,18 +14,19 @@ import StoreAccountControl from '../../../../src/features/storefront/controls/St
  */
 interface Props {
   model: StorefrontShellModel;
+  t: Translator;
 }
 
-const { model } = Astro.props;
+const { model, t } = Astro.props;
 ---
 
 <header class="alt-shell">
   <div class="alt-shell__brand">
-    <a href="/" aria-label={model.storeName}>
+    <a href={model.homeHref} aria-label={model.storeName}>
       {model.logo ? <img src={model.logo.src} alt={model.logo.alt} /> : model.storeName}
     </a>
-    {model.cart.enabled && <StoreCartControl href={model.cart.href} class="alt-shell__cart" />}
-    {model.account.enabled && <StoreAccountControl href={model.account.href} class="alt-shell__account" />}
+    {model.cart.enabled && <StoreCartControl href={model.cart.href} class="alt-shell__cart" t={t} />}
+    {model.account.enabled && <StoreAccountControl href={model.account.href} class="alt-shell__account" t={t} />}
   </div>
 
   {
@@ -42,8 +43,8 @@ const { model } = Astro.props;
 
   <div class="alt-shell__row">
     <nav aria-label="Primary" class="alt-shell__nav">
-      <StoreNav links={model.headerLinks} />
+      <StoreNav links={model.headerLinks} t={t} />
     </nav>
-    <StoreSearch action={model.search.action} query={model.search.query} class="alt-shell__search" />
+    <StoreSearch action={model.search.action} query={model.search.query} class="alt-shell__search" t={t} />
   </div>
 </header>

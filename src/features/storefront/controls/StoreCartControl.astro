@@ -1,4 +1,6 @@
 ---
+import type { Translator } from '../models';
+const t = Astro.props.t;
 /**
  * The header cart link and its live count badge.
  *
@@ -11,6 +13,7 @@
  * The drawer markup itself stays in the document shell, beside that script.
  */
 interface Props {
+  t: Translator;
   href: string;
   class?: string;
 }
@@ -18,8 +21,7 @@ interface Props {
 const { href, class: className = 'inline-flex items-center hover:text-brand' } = Astro.props;
 ---
 
-<a href={href} data-cart-open class={className}>
-  Cart
+<a href={href} data-cart-open class={className}>{t('store.nav.cart')}
   <span
     data-cart-count-label
     class="inline-block min-w-[4ch] tabular-nums"

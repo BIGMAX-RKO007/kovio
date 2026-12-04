@@ -1,6 +1,7 @@
 ---
-import type { ProductCardModel } from '../../features/storefront/models';
+import type { ProductCardModel, Translator } from '../../features/storefront/models';
 import StoreImage from '../../features/storefront/controls/StoreImage.astro';
+const t = Astro.props.t;
 
 /**
  * Studio — a plate on a wall.
@@ -14,6 +15,7 @@ import StoreImage from '../../features/storefront/controls/StoreImage.astro';
  * in sequence instead of appearing all at once.
  */
 interface Props {
+  t: Translator;
   card: ProductCardModel;
   index?: number;
   headingLevel?: 'h2' | 'h3';
@@ -33,8 +35,7 @@ const Heading = headingLevel;
       />
       {
         !card.inStock && (
-          <span class="absolute left-0 top-5 bg-[color:var(--studio-bone)] px-3 py-1.5 text-[9px] font-semibold uppercase tracking-[0.22em] text-[color:var(--color-paper)]">
-            Sold out
+          <span class="absolute left-0 top-5 bg-[color:var(--studio-bone)] px-3 py-1.5 text-[9px] font-semibold uppercase tracking-[0.22em] text-[color:var(--color-paper)]">{t('store.product.sold_out')}
           </span>
         )
       }

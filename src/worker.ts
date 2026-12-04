@@ -3,6 +3,8 @@ import { env } from 'cloudflare:workers';
 import { sweepStaleNotifications } from './features/email/outbox';
 import { releaseExpiredReservations } from './features/orders/reservations';
 import { getSetting } from './features/settings/db';
+import { refreshCurrencyRates } from './features/currency/refresh';
+import { getConfig } from './config';
 
 /**
  * Worker entrypoint.
@@ -47,6 +49,15 @@ async function runScheduledSweeps(): Promise<void> {
     }
   } catch (err) {
     console.error('Scheduled notification sweep failed:', err);
+  }
+
+  // Fallback exchange rates for multi-currency display. Explicit per-currency
+  // prices stay authoritative, so a failed fetch only leaves an older rate in
+  // place. The helper skips the network unless the newest row is 6h stale.
+  try {
+    await refreshCurrencyRates(db, getConfig().currency);
+  } catch (err) {
+    console.error('Scheduled currency refresh failed:', err);
   }
 }
 

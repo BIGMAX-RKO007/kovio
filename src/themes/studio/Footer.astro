@@ -1,11 +1,13 @@
 ---
-import type { StorefrontShellModel } from '../../features/storefront/models';
+import type { StorefrontShellModel, Translator } from '../../features/storefront/models';
+const t = Astro.props.t;
 
 /**
  * Studio — the colophon. Set small and quiet at the foot of the page, the way a
  * catalogue credits itself.
  */
 interface Props {
+  t: Translator;
   model: StorefrontShellModel;
 }
 
@@ -21,7 +23,7 @@ const { model } = Astro.props;
     </span>
     {
       model.footerLinks.length > 0 && (
-        <nav aria-label="Footer" class="flex flex-wrap items-center gap-x-8 gap-y-3">
+        <nav aria-label={t('store.footer.label')} class="flex flex-wrap items-center gap-x-8 gap-y-3">
           {model.footerLinks.map((link) => (
             <a href={link.href} class="hover:text-[color:var(--studio-bone)]">
               {link.text}

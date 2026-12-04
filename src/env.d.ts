@@ -38,14 +38,21 @@ declare namespace App {
     /** Resolved header/footer navigation, batched with settings so uncached
      *  routes (/cart, /checkout, /account) pay no extra round trip. */
     menus?: import('./features/navigation/db').Menus;
+    /** Selectable storefront currencies, batched with settings and menus. */
+    currencies?: import('./features/currency/db').CurrencyRow[];
+    /** Currency the shopper picked (cookie), validated against `currencies`. */
+    displayCurrency?: import('./features/currency/db').CurrencyRow;
+    /** Storefront language resolved from the path prefix (or cookie /
+     *  Accept-Language before locale routing lands). */
+    locale?: import('./i18n/config').Locale;
   }
 }
 
 declare namespace Cloudflare {
   interface Env {
     DB: import('@cloudflare/workers-types').D1Database;
-    BUCKET: import('@cloudflare/workers-types').R2Bucket;
-    FILES: import('@cloudflare/workers-types').R2Bucket;
+    /** Shared KV namespace for images (prefix img/) and private deliverables (prefix dl/). */
+    STORAGE: import('@cloudflare/workers-types').KVNamespace;
     // Native edge counters for anonymous credential and paid-provider abuse.
     // Optional in the type so an older custom config fails open during upgrade;
     // the provisioning template and active project config declare them.

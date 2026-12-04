@@ -1,0 +1,161 @@
+---
+import { createTranslator } from '../../i18n/ui.ts';
+import { DEFAULT_LOCALE } from '../../i18n/config.ts';
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = createTranslator(locale);
+import { env } from 'cloudflare:workers';
+import Layout from '../../layouts/Layout.astro';
+import { getSearchProvider } from '../../features/search';
+import { productsInSharedCategories } from '../../features/categories/db.ts';
+import ProductCard from '#theme/ProductCard.astro';
+import { buildProductCard } from '../../features/storefront/productCard.ts';
+import { getConfig } from '../../config.ts';
+import { MAX_PUBLIC_PAGE, paginate, queryHref, requestedPage } from '../../pagination.ts';
+import Pagination from '../../components/Pagination.astro';
+import { normalizeSearchQuery } from '../../features/search/query.ts';
+import { addCacheTags, productCacheTags } from '../../features/cache/tags.ts';
+import { listTranslations, applyTranslations, translatableFields } from '../../features/translations';
+import {
+  fallbackCurrency,
+  priceContextFor,
+  withDisplayPrices,
+} from '../../features/currency';
+
+const q = normalizeSearchQuery(Astro.url.searchParams.get('q') ?? '');
+const PAGE_SIZE = 24;
+const requested = requestedPage(Astro.url.searchParams, MAX_PUBLIC_PAGE);
+const requestedOffset = (requested - 1) * PAGE_SIZE;
+
+// The active backend (FTS5 keyword by default, or semantic Vectorize when
+// configured) decides how to match — and whether it auto-corrected a typo.
+const provider = await getSearchProvider();
+let result = q
+  ? await provider.search(q, { limit: PAGE_SIZE, offset: requestedOffset })
+  : { products: [], total: 0, correctedTo: null };
+const pageInfo = paginate(Astro.url.searchParams, result.total, PAGE_SIZE, MAX_PUBLIC_PAGE);
+if (q && pageInfo.offset !== requestedOffset) {
+  result = await provider.search(q, { limit: PAGE_SIZE, offset: pageInfo.offset });
+}
+const { products, total, correctedTo: suggestion } = result;
+const { page, totalPages } = pageInfo;
+const hrefFor = (p: number) =>
+  queryHref(Astro.url.pathname, { q, page: p > 1 ? p : undefined });
+const autoCorrected = suggestion !== null;
+
+// Semantic search (with its relevance cutoff) can return only a handful of exact
+// matches — top the grid up to TARGET with products from the same categories so
+// it doesn't look sparse. Only when there's at least one match (an off-topic
+// query that matched nothing stays empty, not padded with random items).
+const TARGET = 12;
+const fillers =
+  page === 1 && total < TARGET && products.length > 0 && products.length < TARGET
+    ? await productsInSharedCategories(
+        env.DB,
+        products.map((p) => p.id),
+        TARGET - products.length,
+      )
+    : [];
+addCacheTags(
+  Astro.response.headers,
+  productCacheTags([...products, ...fillers].map((product) => product.public_id)),
+);
+// Localize the result/filler titles the same way as the category pages.
+const resultTx = await listTranslations(
+  env.DB,
+  'product',
+  [...products, ...fillers].map((p) => p.id),
+  locale,
+);
+const txFields = translatableFields('product');
+const localizedProducts = applyTranslations(products, (p) => p.id, txFields, resultTx);
+const localizedFillers = applyTranslations(fillers, (p) => p.id, txFields, resultTx);
+const config = getConfig();
+const displayCurrency = Astro.locals.displayCurrency ?? fallbackCurrency(config.currency);
+// Results and fillers share one override round-trip; split back by length.
+const priced = await withDisplayPrices(
+  [...localizedProducts, ...localizedFillers],
+  priceContextFor(env.DB, config.currency, displayCurrency),
+);
+const pricedProducts = priced.slice(0, localizedProducts.length);
+// Cards are built here, where the store's image settings are known; the
+// template receives resolved models. Only the first result is the LCP image.
+const cardOptions = {
+  locale,
+  baseUrl: config.images.baseUrl,
+  currency: displayCurrency.code,
+  delivery: Astro.locals.settings?.imageDelivery,
+  sizes: '(min-width: 1024px) 352px, calc(50vw - 36px)',
+};
+const cards = pricedProducts.map((product, i) =>
+  buildProductCard(product, { ...cardOptions, priority: i === 0 }),
+);
+const fillerCards = priced
+  .slice(localizedProducts.length)
+  .map((product) => buildProductCard(product, cardOptions));
+---
+
+<Layout title={q ? t('store.search.title_with_query', { query: q }) : t('store.nav.search')}>
+  <div class="mb-8">
+    <p class="text-xs uppercase tracking-[0.25em] text-muted">{t('store.nav.search')}</p>
+    <h1 class="mt-2 font-serif text-4xl tracking-tight sm:text-5xl">
+      {q ? q : t('store.search.find_something')}
+    </h1>
+  </div>
+
+  <form method="GET" action={Astro.url.pathname} class="mb-10 max-w-md" role="search">
+    <input
+      type="search"
+      name="q"
+      value={q}
+      placeholder={t('store.search.placeholder')}
+      aria-label={t('store.nav.search_products')}
+      autofocus={!q}
+      class="w-full border-0 border-b border-line bg-transparent px-1 py-2 text-base transition-colors focus:border-brand focus:outline-none"
+    />
+  </form>
+
+  {
+    q &&
+      (autoCorrected ? (
+        <p class="mb-8 text-sm text-muted">
+          {t('store.search.no_matches', { query: q, suggestion })}
+        </p>
+      ) : products.length > 0 ? (
+        <p class="mb-8 text-xs uppercase tracking-widest text-muted">
+          {t('store.search.results', { count: total, query: q })}
+        </p>
+      ) : null)
+  }
+
+  {
+    products.length > 0 && (
+      <ul class="grid grid-cols-2 gap-x-6 gap-y-12 lg:grid-cols-3">
+        {cards.map((card, i) => (
+          <ProductCard card={card} index={i} t={t} />
+        ))}
+      </ul>
+    )
+  }
+
+  {
+    fillers.length > 0 && (
+      <>
+        <p class="mb-8 mt-16 text-xs uppercase tracking-widest text-muted">{t('store.search.more_categories')}
+        </p>
+        <ul class="grid grid-cols-2 gap-x-6 gap-y-12 lg:grid-cols-3">
+          {fillerCards.map((card, i) => (
+            <ProductCard card={card} index={i} t={t} />
+          ))}
+        </ul>
+      </>
+    )
+  }
+
+  {
+    q && products.length === 0 && (
+      <p class="text-muted">{t('store.search.no_results', { query: q })}</p>
+    )
+  }
+
+  <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} />
+</Layout>

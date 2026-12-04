@@ -1,6 +1,7 @@
 ---
-import type { ProductCardModel } from '../../features/storefront/models';
+import type { ProductCardModel, Translator } from '../../features/storefront/models';
 import StoreImage from '../../features/storefront/controls/StoreImage.astro';
+const t = Astro.props.t;
 
 /**
  * Market — a dense catalogue tile.
@@ -14,6 +15,7 @@ import StoreImage from '../../features/storefront/controls/StoreImage.astro';
  * entrances would fight the scan.
  */
 interface Props {
+  t: Translator;
   card: ProductCardModel;
   /** Accepted for contract parity with the default; this design does not
    *  stagger, so it is unused. */
@@ -41,8 +43,7 @@ const Heading = headingLevel;
       />
       {
         !card.inStock && (
-          <span class="absolute left-1.5 top-1.5 bg-gray-900 px-1.5 py-1 text-[9px] font-bold uppercase tracking-wider text-white">
-            Sold out
+          <span class="absolute left-1.5 top-1.5 bg-gray-900 px-1.5 py-1 text-[9px] font-bold uppercase tracking-wider text-white">{t('store.product.sold_out')}
           </span>
         )
       }
@@ -58,7 +59,7 @@ const Heading = headingLevel;
         class="text-[10px] font-bold uppercase tracking-wide"
         style={`color:${card.inStock ? 'var(--market-stock-in)' : 'var(--market-muted)'}`}
       >
-        {card.inStock ? 'In stock' : 'Out'}
+        {card.inStock ? t('store.product.in_stock') : t('store.product.out')}
       </span>
     </div>
   </a>

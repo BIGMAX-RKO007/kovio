@@ -1,9 +1,11 @@
 ---
-import type { StorefrontShellModel } from '../../features/storefront/models';
+import type { StorefrontShellModel, Translator } from '../../features/storefront/models';
 import StoreNav from '../../features/storefront/controls/StoreNav.astro';
 import StoreSearch from '../../features/storefront/controls/StoreSearch.astro';
 import StoreCartControl from '../../features/storefront/controls/StoreCartControl.astro';
 import StoreAccountControl from '../../features/storefront/controls/StoreAccountControl.astro';
+import StoreCurrencyControl from '../../features/storefront/controls/StoreCurrencyControl.astro';
+const t = Astro.props.t;
 
 /**
  * Market — a compact toolbar, not a masthead.
@@ -18,6 +20,7 @@ import StoreAccountControl from '../../features/storefront/controls/StoreAccount
  * that breaks.
  */
 interface Props {
+  t: Translator;
   model: StorefrontShellModel;
 }
 
@@ -41,7 +44,7 @@ const link = 'text-xs font-semibold text-[color:var(--market-muted)] hover:text-
 
 <header class="sticky top-0 z-20 border-b-2 border-gray-900 bg-paper">
   <div class="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-2">
-    <a href="/" aria-label={model.storeName} class="shrink-0">
+    <a href={model.homeHref} aria-label={model.storeName} class="shrink-0">
       {
         model.logo ? (
           <img src={model.logo.src} alt={model.logo.alt} class="h-7 max-w-40 object-contain" />
@@ -51,7 +54,7 @@ const link = 'text-xs font-semibold text-[color:var(--market-muted)] hover:text-
       }
     </a>
 
-    <StoreSearch
+    <StoreSearch t={t}
       action={model.search.action}
       query={model.search.query}
       class="order-3 flex w-full min-w-0 border border-line bg-[color:var(--market-surface)] focus-within:border-brand sm:order-none sm:ml-auto sm:w-56 lg:w-72"
@@ -59,18 +62,19 @@ const link = 'text-xs font-semibold text-[color:var(--market-muted)] hover:text-
     />
 
     <nav
-      aria-label="Store"
+      aria-label={t('store.nav.store')}
       class="flex min-w-0 items-center gap-3 text-xs font-semibold text-[color:var(--market-muted)] sm:gap-4"
     >
-      <StoreNav
+      <StoreNav t={t}
         links={model.headerLinks}
         class="hidden min-w-0 items-center gap-4 lg:flex"
         disclosureClass="relative order-last lg:hidden"
       />
-      {model.account.enabled && <StoreAccountControl href={model.account.href} class={link} />}
+      {model.currency && <StoreCurrencyControl t={t} model={model.currency} class={link} />}
+      {model.account.enabled && <StoreAccountControl t={t} href={model.account.href} class={link} />}
       {
         model.cart.enabled && (
-          <StoreCartControl
+          <StoreCartControl t={t}
             href={model.cart.href}
             class="inline-flex items-center border border-gray-900 px-2.5 py-1.5 font-serif text-xs font-bold uppercase text-gray-900 hover:bg-gray-900 hover:text-white"
           />

@@ -1,0 +1,9 @@
+---
+import { DEFAULT_LOCALE } from '../../../i18n/config.ts';
+import { localizedPath } from '../../../i18n/url.ts';
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+// Permanent redirect to the plural canonical URL. See product/[slug].astro for
+// the rationale; category listing moved from /category/<slug> to
+// /categories/<slug>. The query string is preserved so sort/dir/page survive.
+return Astro.redirect(localizedPath(locale, `/categories/${Astro.params.slug}${Astro.url.search}`), 301);
+---

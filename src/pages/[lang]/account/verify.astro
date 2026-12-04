@@ -1,0 +1,22 @@
+---
+export const prerender = false;
+import {
+  accountsEnabled,
+  verifyLoginToken,
+  setCustomerSession,
+} from '../../../features/auth/customer.ts';
+import { DEFAULT_LOCALE } from '../../../i18n/config.ts';
+import { localizedPath } from '../../../i18n/url.ts';
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+
+// Consume a magic link: verify the token → set the session cookie → /account.
+// Invalid/expired → back to login with a hint. (Cookie is Secure only over https,
+// so it works in local http dev too.)
+if (!(await accountsEnabled())) return Astro.redirect(localizedPath(locale, '/'), 303);
+
+const email = await verifyLoginToken(Astro.url.searchParams.get('token'));
+if (!email) return Astro.redirect(localizedPath(locale, '/account/login?error=expired'), 303);
+
+await setCustomerSession(Astro.cookies, email, Astro.url.protocol === 'https:');
+return Astro.redirect(localizedPath(locale, '/account'), 303);
+---

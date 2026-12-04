@@ -10,8 +10,16 @@ import { productImageSources, productImageUrl, type ImageDelivery } from '../pro
 import { stockState } from '../products/stock';
 import { catalogPath } from '../settings/home';
 import { formatMoney, toMajorUnits, currencyDecimals } from '../../money';
+import {
+  displayCents,
+  productCents,
+  type DisplayPriceContext,
+} from '../currency';
 import { requirePublicId } from '../catalog/serialize';
 import { buildProductCard } from './productCard';
+import { localizedPath } from '../../i18n/url';
+import { listTranslations, applyTranslations, translatableFields } from '../translations';
+import type { Locale } from '../../i18n/config';
 import type {
   ProductDetailModel,
   ProductPurchaseModel,
@@ -53,12 +61,14 @@ export type LoadedProductDetail =
     };
 
 export interface ProductDetailOptions {
+  locale: Locale;
   slug: string | undefined;
   searchParams: URLSearchParams;
   settings: StoreSettings | undefined;
   imageBaseUrl: string;
   delivery: ImageDelivery | undefined;
-  currency: string;
+  /** Display currency + conversion/override lookup for every price shown. */
+  price: DisplayPriceContext;
   /** Absolute origin for SEO URLs. */
   origin: string;
   pathname: string;
@@ -101,6 +111,31 @@ export async function loadProductDetail(
     listProductImages(db, product.id),
   ]);
 
+  // Localize the product title/description and its category labels. One
+  // concurrent round-trip; each translation falls back to the source value when
+  // a locale has no published row.
+  const [categoryTx, productTx] = await Promise.all([
+    listTranslations(
+      db,
+      'category',
+      categories.map((c) => c.id),
+      options.locale,
+    ),
+    listTranslations(db, 'product', [product.id], options.locale),
+  ]);
+  const localizedCategories = applyTranslations(
+    categories,
+    (c) => c.id,
+    translatableFields('category'),
+    categoryTx,
+  );
+  const localizedProduct = applyTranslations(
+    [product],
+    (p) => p.id,
+    translatableFields('product'),
+    productTx,
+  )[0];
+
   const semantic = storedRelated ?? [];
   let related = semantic;
   if (related.length < RELATED_TARGET) {
@@ -108,6 +143,19 @@ export async function loadProductDetail(
     const byCategory = await relatedProducts(db, product.id, RELATED_TARGET + semantic.length);
     related = [...related, ...byCategory.filter((p) => !seen.has(p.id))].slice(0, RELATED_TARGET);
   }
+  // Related cards are product names too; localize them with the same mechanism.
+  const relatedTx = await listTranslations(
+    db,
+    'product',
+    related.map((p) => p.id),
+    options.locale,
+  );
+  const localizedRelated = applyTranslations(
+    related,
+    (p) => p.id,
+    translatableFields('product'),
+    relatedTx,
+  );
 
   const hasVariants = variants.length > 0;
   const state = stockState(product.stock);
@@ -115,8 +163,22 @@ export async function loadProductDetail(
   // them; otherwise from the product's own stock.
   const soldOut = hasVariants ? variants.every((v) => v.stock <= 0) : state === 'out';
 
-  const variantPrices = variants.map((v) => v.price_cents);
-  const displayPriceCents = hasVariants ? Math.min(...variantPrices) : product.price_cents;
+  // One override round-trip covers the product and its recommendation cards.
+  // The base currency already IS the authored price, so skip the read there.
+  const overrides =
+    options.price.display !== options.price.base && options.price.overridesFor
+      ? await options.price.overridesFor([
+          product.id,
+          ...localizedRelated.map((candidate) => candidate.id),
+        ])
+      : new Map<number, number>();
+  // Prices reach every model already in the shopper's currency — the header
+  // figure, variant options, add-on deltas, related cards, and JSON-LD all read
+  // the same converted values, so none of them can disagree.
+  const variantPrices = variants.map((v) => displayCents(v.price_cents, options.price));
+  const displayPriceCents = hasVariants
+    ? Math.min(...variantPrices)
+    : productCents(product.id, product.price_cents, options.price, overrides);
   const priceVaries = hasVariants && Math.min(...variantPrices) !== Math.max(...variantPrices);
 
   // A variant's linked image reaches the markup as the gallery anchor — a pimg_
@@ -148,7 +210,7 @@ export async function loadProductDetail(
       // The first frame is what a shopper sees before scrolling, so it is the
       // page's LCP candidate. Saying so on the model keeps the rendered
       // attributes and the fade decision from drifting apart.
-      hero: { ...hero, alt: image.alt || product.name, priority: index === 0 },
+      hero: { ...hero, alt: image.alt || localizedProduct.name, priority: index === 0 },
       thumbnail: { ...thumbnail, alt: '', priority: false },
     };
   });
@@ -162,9 +224,11 @@ export async function loadProductDetail(
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Product',
-    name: product.name,
+    name: localizedProduct.name,
     // Structured data wants prose, not Markdown syntax characters.
-    ...(product.description ? { description: markdownExcerpt(product.description, 5000) } : {}),
+    ...(localizedProduct.description
+      ? { description: markdownExcerpt(localizedProduct.description, 5000) }
+      : {}),
     image: new URL(imagePath, options.origin).href,
     offers: {
       '@type': 'Offer',
@@ -173,10 +237,10 @@ export async function loadProductDetail(
       // script announced the product row's, so a legacy row advertised one
       // currency and rendered another, and picking a variant switched between
       // them mid-page.
-      price: toMajorUnits(displayPriceCents, options.currency).toFixed(
-        currencyDecimals(options.currency),
+      price: toMajorUnits(displayPriceCents, options.price.display).toFixed(
+        currencyDecimals(options.price.display),
       ),
-      priceCurrency: options.currency.toUpperCase(),
+      priceCurrency: options.price.display,
       availability: soldOut ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
       url: new URL(options.pathname, options.origin).href,
     },
@@ -188,50 +252,64 @@ export async function loadProductDetail(
     backfillRelated:
       storedRelated === null ? () => storeRelatedIds(product.id, RELATED_TARGET) : null,
     seo: {
-      title: product.name,
+      title: localizedProduct.name,
       // Meta/og description: plain text, truncated on a word boundary.
-      description: product.description ? markdownExcerpt(product.description, 160) : null,
+      description: localizedProduct.description
+        ? markdownExcerpt(localizedProduct.description, 160)
+        : null,
       imagePath,
       // Escape "<" so a product name can't break out of the <script> tag.
       jsonLd: JSON.stringify(jsonLd).replace(/</g, '\\u003c'),
     },
     model: {
       id: requirePublicId(product.public_id, product.id, 'product'),
-      name: product.name,
-      description: product.description,
-      descriptionHtml: product.description
-        ? renderMarkdown(product.description, { baseUrl: options.imageBaseUrl })
+      name: localizedProduct.name,
+      description: localizedProduct.description,
+      descriptionHtml: localizedProduct.description
+        ? renderMarkdown(localizedProduct.description, { baseUrl: options.imageBaseUrl })
         : null,
-      formattedPrice: formatMoney(displayPriceCents, options.currency),
-      priceCents: product.price_cents,
-      currency: options.currency,
+      formattedPrice: formatMoney(displayPriceCents, options.price.display),
+      priceCents: displayPriceCents,
+      currency: options.price.display,
       priceVaries,
       soldOut,
       // Deliberately never shown for a product with variants: the product-level
       // count means nothing when the variant is the inventory unit.
       lowStock: !hasVariants && state === 'low',
       digitalDelivery: Boolean(product.file_key),
-      categories: categories.map((category) => ({
+      categories: localizedCategories.map((category) => ({
         text: category.name,
-        href: `/categories/${category.slug}`,
+        href: localizedPath(options.locale, `/categories/${category.slug}`),
       })),
       images,
-      heroImage: heroImage(product, options),
-      related: related.map((candidate) =>
-        buildProductCard(candidate, {
-          baseUrl: options.imageBaseUrl,
-          delivery: options.delivery,
-          currency: options.currency,
-          sizes: RELATED_CARD_SIZES,
-        }),
+      heroImage: heroImage(localizedProduct, options),
+      related: localizedRelated.map((candidate) =>
+        buildProductCard(
+          {
+            ...candidate,
+            price_cents: productCents(
+              candidate.id,
+              candidate.price_cents,
+              options.price,
+              overrides,
+            ),
+          },
+          {
+            locale: options.locale,
+            baseUrl: options.imageBaseUrl,
+            delivery: options.delivery,
+            currency: options.price.display,
+            sizes: RELATED_CARD_SIZES,
+          },
+        ),
       ),
-      backHref: catalogPath(options.settings?.homePage),
+      backHref: localizedPath(options.locale, catalogPath(options.settings?.homePage)),
       error: options.searchParams.get('error'),
     },
     purchase: {
       productId: requirePublicId(product.public_id, product.id, 'product'),
       cartAction: '/api/cart',
-      expressAction: '/express',
+      expressAction: localizedPath(options.locale, '/express'),
       hasOptions: hasVariants || extras.length > 0,
       soldOut,
       showAddToCart: cartEnabled,
@@ -239,21 +317,27 @@ export async function loadProductDetail(
       // switched off — but not the absence of any rail that can take money.
       showBuyNow: buyNowEnabled && canCheckout,
       variantLabel: product.variant_label,
-      variants: variants.map((variant, index) => ({
-        id: requirePublicId(variant.public_id, variant.id, 'variant'),
-        label: variant.label,
-        formattedPrice: formatMoney(variant.price_cents, options.currency),
-        priceCents: variant.price_cents,
-        soldOut: variant.stock <= 0,
-        defaultSelected: index === firstInStockIndex,
-        imageAnchor: galleryAnchor(variant.image_id),
-      })),
-      extras: extras.map((extra) => ({
-        id: requirePublicId(extra.public_id, extra.id, 'extra'),
-        label: extra.label,
-        formattedPriceDelta: formatMoney(extra.price_delta_cents, options.currency),
-        priceDeltaCents: extra.price_delta_cents,
-      })),
+      variants: variants.map((variant, index) => {
+        const priceCents = displayCents(variant.price_cents, options.price);
+        return {
+          id: requirePublicId(variant.public_id, variant.id, 'variant'),
+          label: variant.label,
+          formattedPrice: formatMoney(priceCents, options.price.display),
+          priceCents,
+          soldOut: variant.stock <= 0,
+          defaultSelected: index === firstInStockIndex,
+          imageAnchor: galleryAnchor(variant.image_id),
+        };
+      }),
+      extras: extras.map((extra) => {
+        const priceDeltaCents = displayCents(extra.price_delta_cents, options.price);
+        return {
+          id: requirePublicId(extra.public_id, extra.id, 'extra'),
+          label: extra.label,
+          formattedPriceDelta: formatMoney(priceDeltaCents, options.price.display),
+          priceDeltaCents,
+        };
+      }),
     },
   };
 }

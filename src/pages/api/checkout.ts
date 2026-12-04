@@ -41,6 +41,8 @@ import { purgeStockProductCache } from '../../features/cache/purge';
 import { lifecycleActive } from '../../features/digitalDelivery/rollout.ts';
 import { mintLightningOrder } from '../../features/payments/lightning-provider';
 import { getLightningBackend } from '../../features/payments/lightning';
+import { resolveLocale } from '../../i18n/resolve';
+import { localizedPath } from '../../i18n/url';
 
 export const prerender = false;
 
@@ -121,11 +123,12 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
 
   const form = await request.formData();
   const origin = url.origin;
+  const locale = resolveLocale(request);
 
   let lines: LineDraft[] = [];
-  let cancelUrl = `${origin}/`;
+  let cancelUrl = `${origin}${localizedPath(locale, '/')}`;
   // Where to send the shopper if a stock check fails (cart, or the product).
-  let errorPath = '/cart';
+  let errorPath = localizedPath(locale, '/cart');
 
   // Forms submit prefixed public IDs only; numeric row IDs are never accepted.
   const productIdRaw = form.get('product_id');
@@ -148,7 +151,7 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
       if (!variant) {
         const label = product.variant_label || 'option';
         return redirect(
-          `/products/${product.slug}?error=${encodeURIComponent(`Please choose a ${label}.`)}`,
+          localizedPath(locale, `/products/${product.slug}?error=${encodeURIComponent(`Please choose a ${label}.`)}`),
           303,
         );
       }
@@ -173,8 +176,8 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
         variantId: variant?.id ?? null,
       },
     ];
-    cancelUrl = `${origin}/products/${product.slug}?canceled=1`;
-    errorPath = `/products/${product.slug}`;
+    cancelUrl = `${origin}${localizedPath(locale, `/products/${product.slug}?canceled=1`)}`;
+    errorPath = localizedPath(locale, `/products/${product.slug}`);
   } else {
     const { lines: cartLines } = await resolveCart(env.DB, readCart(cookies));
     lines = cartLines.map((l) => ({
@@ -189,10 +192,10 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
       availableStock: l.availableStock,
       variantId: l.variant?.id ?? null,
     }));
-    cancelUrl = `${origin}/cart?canceled=1`;
+    cancelUrl = `${origin}${localizedPath(locale, '/cart?canceled=1')}`;
   }
 
-  if (lines.length === 0) return redirect('/cart', 303);
+  if (lines.length === 0) return redirect(localizedPath(locale, '/cart'), 303);
 
   // Don't oversell — check the variant's stock (or the product's), not the base.
   const short = lines.find((l) => l.availableStock < l.qty);
@@ -220,7 +223,7 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
   }
   const available = enabledMethods(settings);
   // No method enabled → no checkout. Bounce back to the cart (which says so).
-  if (available.length === 0) return redirect('/cart', 303);
+  if (available.length === 0) return redirect(localizedPath(locale, '/cart'), 303);
   // Cart checkout passes an explicit method (the picker buttons). Express buy-now
   // passes none → use the store's default (available[0] — the default rail first).
   const selected: PaymentMethod =
@@ -255,7 +258,7 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
         if (xid) params.append('extra', xid);
       }
     }
-    return redirect(`/checkout?${params}`, 303);
+    return redirect(localizedPath(locale, `/checkout?${params}`), 303);
   }
 
   const provider = await getPaymentProvider(selected);
@@ -390,7 +393,7 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
         // Stripe can fetch it (won't render from localhost).
         imageUrl: new URL(productImageUrl(l.product.image_key, cfg.images.baseUrl), origin).href,
       })),
-      successUrl: `${origin}/order/${accessToken}`,
+      successUrl: `${origin}${localizedPath(locale, `/order/${accessToken}`)}`,
       // Returning from a hosted checkout does not make that session unpayable,
       // so inventory remains held until its verified expiry/failure webhook.
       cancelUrl,
@@ -407,6 +410,7 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
         reservation_id: publicId,
       },
       accessToken,
+      locale,
     });
     checkoutUrl = result.url;
   } catch (error) {
