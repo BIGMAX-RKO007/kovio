@@ -5,6 +5,26 @@
 
 ---
 
+## 2026-12-04 · 第 11 次更新（P0 闭环：admin 翻译管理 UI）
+
+### 原因
+P0 i18n 的店面展示层已完成，但译文只能通过 `npm run translate:content` + seed SQL 写入，管理员无法在后台自助维护。补上管理端后，P0 才真正闭环。
+
+### 内容
+- 新增 `POST /api/admin/translations`（`src/pages/api/admin/translations.ts`）：保存/清空单个语言的译文。鉴权复用 middleware 对 `/api/admin/*` 的门禁；提交的 public ID 必须解析为真实存在的实体（否则 404），杜绝任意 `reference_id` 写入；`back` 参数限制为 `/admin/...` 同站路径；写入后按类型 purge catalog / product 缓存
+- 新增 `src/features/translations/TranslationForm.astro`：7 语言折叠表单，预填已有译文并显示「translated / untranslated」，空白提交即删除该语言、回退英文
+- 分类与商品编辑页挂载翻译表单；表单字段取自 `translatableFields(reference)`，与写路径共用同一白名单（无硬编码漂移）
+- 新增 `src/features/translations/save.ts`：纯校验函数（reference/locale/字段白名单、空白检测），8 个单测覆盖边界
+- 数据层新增 `listAllTranslations`（含 draft，供管理端读取）与 `deleteTranslation`
+- 修正认知：项目 `DEFAULT_LOCALE = 'ja'` 但 DB 源文本为英文，因此 ja 恰恰是最需要翻译的语言，翻译 UI 允许全部 7 个语言
+
+### 结果
+- `astro check`：0 errors；全量测试：939/939（含新增 8 个翻译校验单测）
+- 本地 UI 冒烟：编辑页渲染 Translations 区块 ✅、保存后回填 ✅、清空删除 ✅、非法 locale 重定向带 error ✅、不存在实体 404 ✅
+- 本地 dev 的 500 来自 `purger.purge is not a function`（dev 环境 purge stub 缺失，与本次改动无关，`setup.astro` 同样存在），数据已正确写入
+
+---
+
 ## 2026-12-04 · 第 10 次更新（重复性工作脚本化）
 
 ### 原因

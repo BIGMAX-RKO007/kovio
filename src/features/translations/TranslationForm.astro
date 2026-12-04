@@ -1,0 +1,114 @@
+---
+import { LOCALES, type Locale } from '../../i18n/config';
+
+interface Props {
+  reference: 'category' | 'product';
+  /** Entity public ID (cat_… / prod_…) — resolved to a row id server-side. */
+  referenceId: string;
+  /** Whitelisted fields to translate, e.g. ['name'] or ['name','description']. */
+  fields: readonly string[];
+  /** Source-language values, shown as placeholders. */
+  source: Record<string, string>;
+  /** Existing rows keyed by locale (draft included). */
+  current?: Record<string, { fields: Record<string, string>; status: 'draft' | 'published' }>;
+  /** Same-site path to return to after saving. */
+  back: string;
+  saved?: string | null;
+}
+
+const {
+  reference,
+  referenceId,
+  fields,
+  source,
+  current = {},
+  back,
+  saved = null,
+} = Astro.props;
+
+const LOCALE_LABELS: Record<Locale, string> = {
+  ja: '日本語',
+  en: 'English',
+  fr: 'Français',
+  de: 'Deutsch',
+  it: 'Italiano',
+  es: 'Español',
+  'pt-BR': 'Português (BR)',
+};
+
+// Product/category text is authored in English; every locale can be overridden.
+const targets = [...LOCALES];
+const inputClass =
+  'mt-1 w-full rounded-md border border-line px-3 py-2 focus:border-brand focus:outline-none';
+const labelFor = (field: string) => field.charAt(0).toUpperCase() + field.slice(1);
+const hasContent = (locale: Locale) => {
+  const row = current[locale];
+  return Boolean(row && Object.values(row.fields).some((value) => value && value.trim()));
+};
+---
+
+<section class="mt-12 max-w-lg border-t border-line pt-8">
+  <h2 class="text-lg font-semibold">Translations</h2>
+  <p class="mt-1 text-sm text-gray-500">
+    Text is authored in English. Adding a translation overrides what that locale
+    shows on the storefront. Leave every field blank and save to remove it and
+    fall back to the English text.
+  </p>
+
+  <div class="mt-4 space-y-2">
+    {
+      targets.map((locale) => {
+        const row = current[locale];
+        return (
+          <details class="rounded-md border border-line" open={saved === locale}>
+            <summary class="cursor-pointer px-3 py-2 text-sm font-medium">
+              {LOCALE_LABELS[locale]}
+              <span class={hasContent(locale) ? 'ml-2 text-green-600' : 'ml-2 text-gray-400'}>
+                {hasContent(locale) ? '• translated' : '— untranslated'}
+              </span>
+            </summary>
+            <form method="POST" action="/api/admin/translations" class="space-y-3 px-3 py-3">
+              <input type="hidden" name="reference" value={reference} />
+              <input type="hidden" name="referenceId" value={referenceId} />
+              <input type="hidden" name="locale" value={locale} />
+              <input type="hidden" name="back" value={back} />
+              {fields.map((field) => (
+                <div>
+                  <label class="block text-sm font-medium" for={`${locale}-${field}`}>
+                    {labelFor(field)}
+                  </label>
+                  {field === 'description' ? (
+                    <textarea
+                      id={`${locale}-${field}`}
+                      name={`f_${field}`}
+                      rows="5"
+                      class={inputClass}
+                      placeholder={source[field] ?? ''}
+                    >
+                      {row?.fields[field] ?? ''}
+                    </textarea>
+                  ) : (
+                    <input
+                      id={`${locale}-${field}`}
+                      name={`f_${field}`}
+                      type="text"
+                      class={inputClass}
+                      value={row?.fields[field] ?? ''}
+                      placeholder={source[field] ?? ''}
+                    />
+                  )}
+                </div>
+              ))}
+              <button
+                type="submit"
+                class="rounded-md bg-brand px-4 py-2 text-sm font-medium text-on-brand hover:bg-brand-hover"
+              >
+                Save {LOCALE_LABELS[locale]}
+              </button>
+            </form>
+          </details>
+        );
+      })
+    }
+  </div>
+</section>

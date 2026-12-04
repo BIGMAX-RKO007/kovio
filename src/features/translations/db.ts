@@ -61,3 +61,58 @@ export async function upsertTranslation(
     .bind(reference, String(referenceId), locale, JSON.stringify(translations), status)
     .run();
 }
+
+export interface StoredTranslation {
+  fields: Record<string, string>;
+  status: 'draft' | 'published';
+}
+
+/**
+ * Admin read path: every locale for one entity, draft included, so the editor
+ * can show what is currently stored. Storefront reads use `listTranslations`,
+ * which filters to published rows only.
+ */
+export async function listAllTranslations(
+  db: D1Database,
+  reference: string,
+  referenceId: string | number,
+): Promise<Map<string, StoredTranslation>> {
+  const map = new Map<string, StoredTranslation>();
+  const { results } = await db
+    .prepare(
+      `SELECT locale_code, translations, status FROM translation
+       WHERE reference = ? AND reference_id = ?`,
+    )
+    .bind(reference, String(referenceId))
+    .all<{ locale_code: string; translations: string; status: string }>();
+
+  for (const row of results ?? []) {
+    try {
+      const parsed = JSON.parse(row.translations);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        map.set(row.locale_code, {
+          fields: parsed as Record<string, string>,
+          status: row.status === 'draft' ? 'draft' : 'published',
+        });
+      }
+    } catch {
+      // ignore malformed row
+    }
+  }
+  return map;
+}
+
+/** Remove one locale's translation so the storefront falls back to the source. */
+export async function deleteTranslation(
+  db: D1Database,
+  reference: string,
+  referenceId: string | number,
+  locale: Locale,
+): Promise<void> {
+  await db
+    .prepare(
+      `DELETE FROM translation WHERE reference = ? AND reference_id = ? AND locale_code = ?`,
+    )
+    .bind(reference, String(referenceId), locale)
+    .run();
+}

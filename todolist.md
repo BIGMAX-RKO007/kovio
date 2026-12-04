@@ -69,19 +69,19 @@
 
 ## 四、建议优先级（价值 / 难度 排序）
 
-| 优先级 | 模块 | 难度 | 工期 | 理由 |
-|---|---|---|---|---|
-| **P0** | **i18n / 多语言** | 🟢 | 5~7 天 | 用户明确点名，国际化是跨境电商基础，路由层改造 |
-| **P1** | Customer Portal | 🟠 | 7~10 天 | 已有 accounts 开关 + KV session + password hash 全部可复用 |
-| **P2** | Multi-currency / Exchange | 🟠 | 3~5 天 | build-time currency 可扩展 + 新表 + cron 拉汇率 |
-| **P3** | API Keys | 🟢 | 3 天 | 简单表 + 中间件 |
-| **P4** | Admin RBAC | 🟠 | 5 天 | admins 表 + 角色枚举 + middleware |
-| P5 | Promotion Engine | 🟠 | 5~7 天 | promotion_rules 表 + 规则引擎 |
-| P6 | Tax Module | 🟠 | 3~5 天 | Stripe Tax 绑定 + lookup 接口 |
-| P7 | Notification / Email | 🔴 | 7~10 天 | MailChannels 集成 + 模板系统 |
-| P8 | Inventory（多级） | 🔴 | 2~3 周 | 新表 + 原子性 reservation 重构 checkout |
-| P9 | Pricing Module | 🔴 | 2~3 周 | PriceSet + 规则匹配 + 缓存 |
-| P10 | Sales Channel / Region | 🔴 | 3~4 周 | 架构级重构，最后再做 |
+| 优先级 | 模块 | 难度 | 工期 | 理由 | 状态 |
+|---|---|---|---|---|---|
+| **P0** | **i18n / 多语言** | 🟢 | 5~7 天 | 用户明确点名，国际化是跨境电商基础，路由层改造 | ✅ 已完成（2026-12-04） |
+| **P1** | Customer Portal | 🟠 | 7~10 天 | 已有 accounts 开关 + KV session + password hash 全部可复用 | ⬜ 未开始 |
+| **P2** | Multi-currency / Exchange | 🟠 | 3~5 天 | build-time currency 可扩展 + 新表 + cron 拉汇率 | ⬜ 未开始 |
+| **P3** | API Keys | 🟢 | 3 天 | 简单表 + 中间件 | ⬜ 未开始 |
+| **P4** | Admin RBAC | 🟠 | 5 天 | admins 表 + 角色枚举 + middleware | ⬜ 未开始 |
+| P5 | Promotion Engine | 🟠 | 5~7 天 | promotion_rules 表 + 规则引擎 | ⬜ 未开始 |
+| P6 | Tax Module | 🟠 | 3~5 天 | Stripe Tax 绑定 + lookup 接口 | ⬜ 未开始 |
+| P7 | Notification / Email | 🔴 | 7~10 天 | MailChannels 集成 + 模板系统 | ⬜ 未开始 |
+| P8 | Inventory（多级） | 🔴 | 2~3 周 | 新表 + 原子性 reservation 重构 checkout | ⬜ 未开始 |
+| P9 | Pricing Module | 🔴 | 2~3 周 | PriceSet + 规则匹配 + 缓存 | ⬜ 未开始 |
+| P10 | Sales Channel / Region | 🔴 | 3~4 周 | 架构级重构，最后再做 | ⬜ 未开始 |
 
 ---
 
