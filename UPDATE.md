@@ -5,6 +5,23 @@
 
 ---
 
+## 2026-12-04 · 第 10 次更新（重复性工作脚本化）
+
+### 原因
+发布、DB 内容翻译、线上多语言冒烟这三件事在本次迭代中各重复了 2-4 次，每次靠临时命令或临时 `.mjs` 完成，费时且容易漏步骤。
+
+### 内容
+- `npm run ship`（`scripts/ship.mjs`）：一条命令完成 verify（`astro check` + `vitest run`）→ `git add/commit`（无 `-m` 时按改动文件自动生成提交信息）→ `git push` → `npm run deploy`；支持 `--no-verify`、`-m "msg"`、`--deploy-only`、`--dry-run`（dry-run 完全只读）
+- `npm run translate:content`（`scripts/translate-content.mjs`）：从 D1 读 category/product，走 OpenAI 兼容本地网关（默认 `http://127.0.0.1:4000/v1` + `local-heavy`）批量翻译成 6 个非英语语种，校验完整性后生成 `seed-<type>-translations.sql`；`--apply` 直接写入 D1，`--db local|remote`、`--batch`、`--out` 可调
+- `npm run smoke`（`scripts/smoke.mjs`）：从 D1 读已发布翻译，逐语言请求线上分类/商品详情页并比对 `<h1>`，失败返回非零退出码
+
+### 结果
+- `smoke`：线上 14/14 PASS（7 语言 × 分类/商品）
+- `translate:content --type category`：6 分类生成 36 行 SQL，完整性校验通过
+- `ship --dry-run`：流程输出正确且不改动任何状态
+
+---
+
 ## 2026-12-04 · 第 09 次更新（动态内容本地化：商品名 + 描述，本地 AI 翻译）
 
 ### 原因
