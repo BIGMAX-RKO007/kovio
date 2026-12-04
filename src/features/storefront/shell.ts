@@ -31,6 +31,15 @@ export interface ShellInput {
   searchQuery: string;
   cartEnabled: boolean;
   accountsEnabled: boolean;
+  /**
+   * Currency picker input. Omitted/null on routes where prices are not the
+   * storefront's to convert (cart/checkout charge the base currency).
+   */
+  currency?: {
+    options: ReadonlyArray<{ code: string; name?: string }>;
+    current: string;
+    redirect: string;
+  } | null;
 }
 
 const toLink = (item: MenuItem, locale: Locale): StorefrontLink => ({
@@ -64,5 +73,17 @@ export function buildShellModel(input: ShellInput): StorefrontShellModel {
     search: { action: localizedPath(locale, '/search'), query: input.searchQuery },
     cart: { enabled: input.cartEnabled, href: localizedPath(locale, '/cart') },
     account: { enabled: input.accountsEnabled, href: localizedPath(locale, '/account') },
+    currency:
+      input.currency && input.currency.options.length > 1
+        ? {
+            action: '/api/currency',
+            redirect: input.currency.redirect,
+            current: input.currency.current,
+            options: input.currency.options.map((option) => ({
+              code: option.code,
+              label: option.code,
+            })),
+          }
+        : null,
   };
 }

@@ -67,6 +67,22 @@ export interface StorefrontLink {
 }
 
 /**
+ * The header currency picker. `null` on the shell when the store offers only
+ * one currency or the route is not a browsing page (cart/checkout still charge
+ * the base currency, so offering a switch there would only mislead).
+ */
+export interface StorefrontCurrencyModel {
+  /** Same-origin endpoint that stores the choice and redirects back. */
+  action: string;
+  /** Current path + query, posted back so the shopper lands where they were. */
+  redirect: string;
+  /** Selected currency code. */
+  current: string;
+  /** Selectable codes, base first. */
+  options: { code: string; label: string }[];
+}
+
+/**
  * Everything the header and footer need, for every route that renders them.
  *
  * The shell is not browse-only: it wraps cart, checkout, payment, account, and
@@ -87,6 +103,8 @@ export interface StorefrontShellModel {
   search: { action: string; query: string };
   cart: { enabled: boolean; href: string };
   account: { enabled: boolean; href: string };
+  /** Null = no picker (single currency, or a route that charges the base only). */
+  currency: StorefrontCurrencyModel | null;
 }
 
 /** One sort control. `current` marks the field the list is ordered by; clicking

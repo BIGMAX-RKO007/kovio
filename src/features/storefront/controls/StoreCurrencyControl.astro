@@ -1,0 +1,49 @@
+---
+import type { StorefrontCurrencyModel, Translator } from '../models';
+const t = Astro.props.t;
+
+/**
+ * Storefront currency picker.
+ *
+ * A plain form, not a script: choosing a currency POSTs the code (plus the
+ * current path, so the shopper stays put) and the endpoint sets a cookie and
+ * redirects back. Without JS the noscript submit button does the same thing.
+ *
+ * Only shown when the shell model carries more than one currency — cart and
+ * checkout still settle in the store's base currency, so those routes omit it.
+ */
+interface Props {
+  t: Translator;
+  model: StorefrontCurrencyModel;
+  class?: string;
+}
+
+const { model } = Astro.props;
+---
+
+<form
+  method="POST"
+  action={model.action}
+  class={Astro.props.class ?? 'inline-flex items-center'}
+>
+  <label for="store-currency" class="sr-only">{t('store.currency.label')}</label>
+  <input type="hidden" name="redirect" value={model.redirect} />
+  <select
+    id="store-currency"
+    name="currency"
+    onchange="this.form.submit()"
+    style="font: inherit; letter-spacing: inherit;"
+    class="cursor-pointer border-0 bg-transparent p-0 uppercase text-inherit focus:outline-none focus-visible:underline"
+  >
+    {
+      model.options.map((option) => (
+        <option value={option.code} selected={option.code === model.current}>
+          {option.label}
+        </option>
+      ))
+    }
+  </select>
+  <noscript>
+    <button type="submit" class="ml-1 underline">{t('store.currency.label')}</button>
+  </noscript>
+</form>

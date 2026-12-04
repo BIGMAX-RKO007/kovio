@@ -15,6 +15,11 @@ import Pagination from '../../components/Pagination.astro';
 import { normalizeSearchQuery } from '../../features/search/query.ts';
 import { addCacheTags, productCacheTags } from '../../features/cache/tags.ts';
 import { listTranslations, applyTranslations, translatableFields } from '../../features/translations';
+import {
+  fallbackCurrency,
+  priceContextFor,
+  withDisplayPrices,
+} from '../../features/currency';
 
 const q = normalizeSearchQuery(Astro.url.searchParams.get('q') ?? '');
 const PAGE_SIZE = 24;
@@ -64,19 +69,29 @@ const resultTx = await listTranslations(
 const txFields = translatableFields('product');
 const localizedProducts = applyTranslations(products, (p) => p.id, txFields, resultTx);
 const localizedFillers = applyTranslations(fillers, (p) => p.id, txFields, resultTx);
+const config = getConfig();
+const displayCurrency = Astro.locals.displayCurrency ?? fallbackCurrency(config.currency);
+// Results and fillers share one override round-trip; split back by length.
+const priced = await withDisplayPrices(
+  [...localizedProducts, ...localizedFillers],
+  priceContextFor(env.DB, config.currency, displayCurrency),
+);
+const pricedProducts = priced.slice(0, localizedProducts.length);
 // Cards are built here, where the store's image settings are known; the
 // template receives resolved models. Only the first result is the LCP image.
 const cardOptions = {
   locale,
-  baseUrl: getConfig().images.baseUrl,
-  currency: getConfig().currency,
+  baseUrl: config.images.baseUrl,
+  currency: displayCurrency.code,
   delivery: Astro.locals.settings?.imageDelivery,
   sizes: '(min-width: 1024px) 352px, calc(50vw - 36px)',
 };
-const cards = localizedProducts.map((product, i) =>
+const cards = pricedProducts.map((product, i) =>
   buildProductCard(product, { ...cardOptions, priority: i === 0 }),
 );
-const fillerCards = localizedFillers.map((product) => buildProductCard(product, cardOptions));
+const fillerCards = priced
+  .slice(localizedProducts.length)
+  .map((product) => buildProductCard(product, cardOptions));
 ---
 
 <Layout title={q ? t('store.search.title_with_query', { query: q }) : t('store.nav.search')}>

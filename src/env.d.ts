@@ -38,6 +38,10 @@ declare namespace App {
     /** Resolved header/footer navigation, batched with settings so uncached
      *  routes (/cart, /checkout, /account) pay no extra round trip. */
     menus?: import('./features/navigation/db').Menus;
+    /** Selectable storefront currencies, batched with settings and menus. */
+    currencies?: import('./features/currency/db').CurrencyRow[];
+    /** Currency the shopper picked (cookie), validated against `currencies`. */
+    displayCurrency?: import('./features/currency/db').CurrencyRow;
     /** Storefront language resolved from the path prefix (or cookie /
      *  Accept-Language before locale routing lands). */
     locale?: import('./i18n/config').Locale;

@@ -71,7 +71,7 @@ const load = (locale: 'en' | 'fr' = 'en') =>
     settings: undefined,
     imageBaseUrl: '',
     delivery: undefined,
-    currency: 'usd',
+    price: { base: 'USD', display: 'USD', rate: 1 },
     origin: 'https://shop.example.com',
     pathname: `/${locale}/products/sample-tee`,
   });

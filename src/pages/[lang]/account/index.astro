@@ -49,7 +49,10 @@ const shopHref = localizedPath(locale, catalogPath(Astro.locals.settings?.homePa
   <div class="mx-auto max-w-2xl">
     <div class="mb-6 flex items-center justify-between">
       <h1 class="font-serif text-3xl tracking-tight sm:text-4xl">{t('store.account.orders')}</h1>
-      <a href={localizedPath(locale, '/account/logout')} class="text-sm font-medium text-accent">{t('store.account.signout')}</a>
+      <div class="flex items-center gap-4">
+        <a href={localizedPath(locale, '/account/addresses')} class="text-sm font-medium text-accent">{t('store.account.manage_addresses')}</a>
+        <a href={localizedPath(locale, '/account/logout')} class="text-sm font-medium text-accent">{t('store.account.signout')}</a>
+      </div>
     </div>
     <p class="mb-6 text-sm text-muted">{t('store.account.signed_in_as', { email })}</p>
 

@@ -192,7 +192,7 @@ describe('the store-owned catalog', () => {
       responseHeaders: new Headers(),
       imageBaseUrl: '',
       delivery: undefined,
-      currency: 'usd',
+      price: { base: 'USD', display: 'USD', rate: 1 },
       eyebrow: 'Shop',
       heading: 'All products',
     });

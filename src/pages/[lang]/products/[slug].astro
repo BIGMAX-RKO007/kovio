@@ -8,17 +8,21 @@ import Layout from '../../../layouts/Layout.astro';
 import ProductDetail from '#theme/ProductDetail.astro';
 import { loadProductDetail } from '../../../features/storefront/productDetail.ts';
 import { getConfig } from '../../../config.ts';
+import { fallbackCurrency, priceContextFor } from '../../../features/currency';
 import { publicOrigin } from '../../../features/http/origin.ts';
 import { addCacheTags, productCacheTags } from '../../../features/cache/tags.ts';
+
+const config = getConfig();
+const displayCurrency = Astro.locals.displayCurrency ?? fallbackCurrency(config.currency);
 
 const loaded = await loadProductDetail(env.DB, {
   locale,
   slug: Astro.params.slug,
   searchParams: Astro.url.searchParams,
   settings: Astro.locals.settings,
-  imageBaseUrl: getConfig().images.baseUrl,
+  imageBaseUrl: config.images.baseUrl,
   delivery: Astro.locals.settings?.imageDelivery,
-  currency: getConfig().currency,
+  price: priceContextFor(env.DB, config.currency, displayCurrency),
   origin: publicOrigin(Astro.url.origin, env.CANONICAL_ORIGIN),
   pathname: Astro.url.pathname,
 });

@@ -29,6 +29,16 @@ import { normalizeSearchQuery } from './features/search/query';
 import { isForbiddenFormOrigin } from './features/auth/formOrigin';
 import { resolveLocale } from './i18n/resolve';
 import { localizedPath, stripLocale } from './i18n/url';
+import {
+  CURRENCIES_SQL,
+  CURRENCY_COOKIE,
+  parseCurrencies,
+  resolveCurrency,
+  withBaseCurrency,
+  fallbackCurrency,
+  type CurrencyRow,
+} from './features/currency';
+import { getConfig } from './config';
 
 /**
  * Admin auth gate. Protects BOTH the admin UI (`/admin/*`) and the admin API
@@ -82,9 +92,12 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
     const wantsMenus = !path.startsWith('/admin');
     try {
       if (wantsMenus) {
-        const [settings, menus] = await env.DB.batch<Record<string, string>>([
+        // Third read rides the same batch: the header's currency picker and the
+        // price conversion both need the rows, and one round trip is already paid.
+        const [settings, menus, currencies] = await env.DB.batch<Record<string, unknown>>([
           env.DB.prepare(STORE_SETTINGS_SQL),
           env.DB.prepare(MENU_ITEMS_SQL),
+          env.DB.prepare(CURRENCIES_SQL),
         ]);
         context.locals.settings = parseStoreSettings(
           (settings.results ?? []) as Array<{ key: string; value: string }>,
@@ -92,6 +105,16 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
         context.locals.menus = groupMenus(
           (menus.results ?? []) as unknown as MenuItemRow[],
           context.locals.settings.homePage,
+        );
+        const base = getConfig().currency;
+        context.locals.currencies = withBaseCurrency(
+          parseCurrencies((currencies?.results ?? []) as Array<Partial<CurrencyRow>>),
+          base,
+        );
+        context.locals.displayCurrency = resolveCurrency(
+          context.locals.currencies,
+          context.cookies.get(CURRENCY_COOKIE)?.value,
+          base,
         );
       } else {
         context.locals.settings = await getStoreSettings(env.DB);
@@ -107,6 +130,15 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
         context.locals.menus = EMPTY_MENUS;
       } catch {
         // Settings table missing too → fall back to build-time defaults.
+      }
+      if (wantsMenus) {
+        const base = getConfig().currency;
+        context.locals.currencies = [fallbackCurrency(base)];
+        context.locals.displayCurrency = resolveCurrency(
+          context.locals.currencies,
+          context.cookies.get(CURRENCY_COOKIE)?.value,
+          base,
+        );
       }
     }
   }

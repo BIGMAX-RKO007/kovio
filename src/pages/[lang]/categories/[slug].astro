@@ -29,6 +29,11 @@ import { buildSortModel } from '../../../features/storefront/catalog.ts';
 import { catalogPath } from '../../../features/settings/home.ts';
 import { addCacheTags, productCacheTags } from '../../../features/cache/tags.ts';
 import { listTranslations, applyTranslations, translatableFields } from '../../../features/translations';
+import {
+  fallbackCurrency,
+  priceContextFor,
+  withDisplayPrices,
+} from '../../../features/currency';
 
 const { slug } = Astro.params;
 const category = slug ? await getCategoryBySlug(env.DB, slug) : null;
@@ -69,13 +74,19 @@ const { page, offset, totalPages } = paginate(
 );
 const products = await productsInCategory(env.DB, category.id, PAGE_SIZE, offset, order);
 addCacheTags(Astro.response.headers, productCacheTags(products.map((product) => product.public_id)));
+const config = getConfig();
+const displayCurrency = Astro.locals.displayCurrency ?? fallbackCurrency(config.currency);
+const priced = await withDisplayPrices(
+  products,
+  priceContextFor(env.DB, config.currency, displayCurrency),
+);
 // Presentation models are built here, where the store's image settings are
 // known; only the first card is the LCP image.
-const cards = products.map((product, i) =>
+const cards = priced.map((product, i) =>
   buildProductCard(product, {
     locale,
-    baseUrl: getConfig().images.baseUrl,
-    currency: getConfig().currency,
+    baseUrl: config.images.baseUrl,
+    currency: displayCurrency.code,
     delivery: Astro.locals.settings?.imageDelivery,
     sizes: '(min-width: 1024px) 352px, calc(50vw - 36px)',
     priority: i === 0,

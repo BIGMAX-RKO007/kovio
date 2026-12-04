@@ -7,6 +7,7 @@ import { MAX_PUBLIC_PAGE, paginate, queryHref } from '../../pagination';
 import { addCacheTags, productCacheTags } from '../cache/tags';
 import type { ImageDelivery } from '../products/image';
 import { buildProductCard } from './productCard';
+import { withDisplayPrices, type DisplayPriceContext } from '../currency';
 import { localizedPath } from '../../i18n/url';
 import type { Locale } from '../../i18n/config';
 import type {
@@ -116,8 +117,8 @@ export interface CatalogPageOptions {
   responseHeaders: Headers;
   imageBaseUrl: string;
   delivery: ImageDelivery | undefined;
-  /** The store's configured currency, for price display. */
-  currency: string;
+  /** Display currency + conversion/override lookup for card prices. */
+  price: DisplayPriceContext;
   eyebrow: string;
   heading: string;
 }
@@ -168,6 +169,9 @@ export async function loadCatalogPage(
     translatableFields('product'),
     productTx,
   );
+  // Prices are converted (or looked up) before the card builder sees them, so
+  // the builder stays a pure row → card mapping.
+  const pricedProducts = await withDisplayPrices(products, options.price);
 
   addCacheTags(
     options.responseHeaders,
@@ -181,12 +185,12 @@ export async function loadCatalogPage(
       text: category.name,
       href: localizedPath(options.locale, `/categories/${category.slug}`),
     })),
-    products: products.map((product, index) =>
+    products: pricedProducts.map((product, index) =>
       buildProductCard(product, {
         locale: options.locale,
         baseUrl: options.imageBaseUrl,
         delivery: options.delivery,
-        currency: options.currency,
+        currency: options.price.display,
         sizes: CARD_SIZES,
         // Only the first card is the page's likely LCP image.
         priority: index === 0,

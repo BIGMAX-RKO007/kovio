@@ -10,6 +10,11 @@ import { productImageSources, productImageUrl, type ImageDelivery } from '../pro
 import { stockState } from '../products/stock';
 import { catalogPath } from '../settings/home';
 import { formatMoney, toMajorUnits, currencyDecimals } from '../../money';
+import {
+  displayCents,
+  productCents,
+  type DisplayPriceContext,
+} from '../currency';
 import { requirePublicId } from '../catalog/serialize';
 import { buildProductCard } from './productCard';
 import { localizedPath } from '../../i18n/url';
@@ -62,7 +67,8 @@ export interface ProductDetailOptions {
   settings: StoreSettings | undefined;
   imageBaseUrl: string;
   delivery: ImageDelivery | undefined;
-  currency: string;
+  /** Display currency + conversion/override lookup for every price shown. */
+  price: DisplayPriceContext;
   /** Absolute origin for SEO URLs. */
   origin: string;
   pathname: string;
@@ -157,8 +163,22 @@ export async function loadProductDetail(
   // them; otherwise from the product's own stock.
   const soldOut = hasVariants ? variants.every((v) => v.stock <= 0) : state === 'out';
 
-  const variantPrices = variants.map((v) => v.price_cents);
-  const displayPriceCents = hasVariants ? Math.min(...variantPrices) : product.price_cents;
+  // One override round-trip covers the product and its recommendation cards.
+  // The base currency already IS the authored price, so skip the read there.
+  const overrides =
+    options.price.display !== options.price.base && options.price.overridesFor
+      ? await options.price.overridesFor([
+          product.id,
+          ...localizedRelated.map((candidate) => candidate.id),
+        ])
+      : new Map<number, number>();
+  // Prices reach every model already in the shopper's currency — the header
+  // figure, variant options, add-on deltas, related cards, and JSON-LD all read
+  // the same converted values, so none of them can disagree.
+  const variantPrices = variants.map((v) => displayCents(v.price_cents, options.price));
+  const displayPriceCents = hasVariants
+    ? Math.min(...variantPrices)
+    : productCents(product.id, product.price_cents, options.price, overrides);
   const priceVaries = hasVariants && Math.min(...variantPrices) !== Math.max(...variantPrices);
 
   // A variant's linked image reaches the markup as the gallery anchor — a pimg_
@@ -217,10 +237,10 @@ export async function loadProductDetail(
       // script announced the product row's, so a legacy row advertised one
       // currency and rendered another, and picking a variant switched between
       // them mid-page.
-      price: toMajorUnits(displayPriceCents, options.currency).toFixed(
-        currencyDecimals(options.currency),
+      price: toMajorUnits(displayPriceCents, options.price.display).toFixed(
+        currencyDecimals(options.price.display),
       ),
-      priceCurrency: options.currency.toUpperCase(),
+      priceCurrency: options.price.display,
       availability: soldOut ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
       url: new URL(options.pathname, options.origin).href,
     },
@@ -248,9 +268,9 @@ export async function loadProductDetail(
       descriptionHtml: localizedProduct.description
         ? renderMarkdown(localizedProduct.description, { baseUrl: options.imageBaseUrl })
         : null,
-      formattedPrice: formatMoney(displayPriceCents, options.currency),
-      priceCents: product.price_cents,
-      currency: options.currency,
+      formattedPrice: formatMoney(displayPriceCents, options.price.display),
+      priceCents: displayPriceCents,
+      currency: options.price.display,
       priceVaries,
       soldOut,
       // Deliberately never shown for a product with variants: the product-level
@@ -264,13 +284,24 @@ export async function loadProductDetail(
       images,
       heroImage: heroImage(localizedProduct, options),
       related: localizedRelated.map((candidate) =>
-        buildProductCard(candidate, {
-          locale: options.locale,
-          baseUrl: options.imageBaseUrl,
-          delivery: options.delivery,
-          currency: options.currency,
-          sizes: RELATED_CARD_SIZES,
-        }),
+        buildProductCard(
+          {
+            ...candidate,
+            price_cents: productCents(
+              candidate.id,
+              candidate.price_cents,
+              options.price,
+              overrides,
+            ),
+          },
+          {
+            locale: options.locale,
+            baseUrl: options.imageBaseUrl,
+            delivery: options.delivery,
+            currency: options.price.display,
+            sizes: RELATED_CARD_SIZES,
+          },
+        ),
       ),
       backHref: localizedPath(options.locale, catalogPath(options.settings?.homePage)),
       error: options.searchParams.get('error'),
@@ -286,21 +317,27 @@ export async function loadProductDetail(
       // switched off — but not the absence of any rail that can take money.
       showBuyNow: buyNowEnabled && canCheckout,
       variantLabel: product.variant_label,
-      variants: variants.map((variant, index) => ({
-        id: requirePublicId(variant.public_id, variant.id, 'variant'),
-        label: variant.label,
-        formattedPrice: formatMoney(variant.price_cents, options.currency),
-        priceCents: variant.price_cents,
-        soldOut: variant.stock <= 0,
-        defaultSelected: index === firstInStockIndex,
-        imageAnchor: galleryAnchor(variant.image_id),
-      })),
-      extras: extras.map((extra) => ({
-        id: requirePublicId(extra.public_id, extra.id, 'extra'),
-        label: extra.label,
-        formattedPriceDelta: formatMoney(extra.price_delta_cents, options.currency),
-        priceDeltaCents: extra.price_delta_cents,
-      })),
+      variants: variants.map((variant, index) => {
+        const priceCents = displayCents(variant.price_cents, options.price);
+        return {
+          id: requirePublicId(variant.public_id, variant.id, 'variant'),
+          label: variant.label,
+          formattedPrice: formatMoney(priceCents, options.price.display),
+          priceCents,
+          soldOut: variant.stock <= 0,
+          defaultSelected: index === firstInStockIndex,
+          imageAnchor: galleryAnchor(variant.image_id),
+        };
+      }),
+      extras: extras.map((extra) => {
+        const priceDeltaCents = displayCents(extra.price_delta_cents, options.price);
+        return {
+          id: requirePublicId(extra.public_id, extra.id, 'extra'),
+          label: extra.label,
+          formattedPriceDelta: formatMoney(priceDeltaCents, options.price.display),
+          priceDeltaCents,
+        };
+      }),
     },
   };
 }

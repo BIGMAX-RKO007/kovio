@@ -1,0 +1,286 @@
+---
+import { createTranslator } from '../../../i18n/ui.ts';
+import { DEFAULT_LOCALE } from '../../../i18n/config.ts';
+import { localizedPath } from '../../../i18n/url.ts';
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = createTranslator(locale);
+export const prerender = false;
+import { env } from 'cloudflare:workers';
+import Layout from '../../../layouts/Layout.astro';
+import { accountsEnabled, getCustomerEmail } from '../../../features/auth/customer.ts';
+import {
+  listAddresses,
+  createAddress,
+  deleteAddress,
+  setDefaultAddress,
+} from '../../../features/account/addresses.ts';
+import { validateAddress, type AddressValue } from '../../../features/account/addressValidation.ts';
+
+if (!(await accountsEnabled())) return Astro.redirect(localizedPath(locale, '/'), 303);
+const email = await getCustomerEmail(Astro.cookies);
+if (!email) return Astro.redirect(localizedPath(locale, '/account/login'), 303);
+
+const self = Astro.url.pathname;
+let values: AddressValue = {
+  label: '',
+  name: '',
+  line1: '',
+  line2: '',
+  city: '',
+  state: '',
+  postal: '',
+  country: '',
+  phone: '',
+};
+let errors: Record<string, string> = {};
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const action = String(form.get('action') ?? 'create');
+
+  if (action === 'delete' || action === 'default') {
+    const id = Number(form.get('id'));
+    if (Number.isInteger(id) && id > 0) {
+      const ok =
+        action === 'delete'
+          ? await deleteAddress(env.DB, email, id)
+          : await setDefaultAddress(env.DB, email, id);
+      if (ok) return Astro.redirect(`${self}?${action === 'delete' ? 'deleted' : 'default'}=1`, 303);
+    }
+  } else {
+    const result = validateAddress({
+      label: String(form.get('label') ?? ''),
+      name: String(form.get('name') ?? ''),
+      line1: String(form.get('line1') ?? ''),
+      line2: String(form.get('line2') ?? ''),
+      city: String(form.get('city') ?? ''),
+      state: String(form.get('state') ?? ''),
+      postal: String(form.get('postal') ?? ''),
+      country: String(form.get('country') ?? ''),
+      phone: String(form.get('phone') ?? ''),
+    });
+    if (result.ok) {
+      await createAddress(env.DB, email, result.value);
+      return Astro.redirect(`${self}?saved=1`, 303);
+    }
+    values = result.value;
+    errors = result.errors;
+  }
+}
+
+const addresses = await listAddresses(env.DB, email);
+const params = Astro.url.searchParams;
+const notice =
+  params.get('saved') === '1'
+    ? t('store.address.saved')
+    : params.get('deleted') === '1'
+      ? t('store.address.deleted')
+      : params.get('default') === '1'
+        ? t('store.address.set_default')
+        : '';
+
+function errorText(field: string, code: string): string {
+  if (code === 'too_long') return t('store.address.err_too_long');
+  switch (field) {
+    case 'name':
+      return t('store.checkout.err_name');
+    case 'line1':
+      return t('store.checkout.err_address');
+    case 'city':
+      return t('store.checkout.err_city');
+    case 'postal':
+      return t('store.checkout.err_postal');
+    case 'country':
+      return t('store.checkout.err_country');
+    case 'phone':
+      return t('store.address.err_phone');
+    default:
+      return t('store.address.err_too_long');
+  }
+}
+---
+
+<Layout title={t('store.account.addresses')}>
+  <div class="mx-auto max-w-2xl">
+    <div class="mb-6 flex items-center justify-between">
+      <h1 class="font-serif text-3xl tracking-tight sm:text-4xl">{t('store.account.addresses')}</h1>
+      <a href={localizedPath(locale, '/account')} class="text-sm font-medium text-accent">
+        {t('store.account.orders')}
+      </a>
+    </div>
+    <p class="mb-6 text-sm text-muted">{t('store.account.signed_in_as', { email })}</p>
+
+    {notice && (
+      <p class="mb-4 rounded-md border border-line bg-surface px-4 py-3 text-sm text-muted">{notice}</p>
+    )}
+
+    {
+      addresses.length === 0 ? (
+        <p class="rounded-lg border border-line bg-surface px-4 py-6 text-center text-sm text-muted">
+          {t('store.address.none')}
+        </p>
+      ) : (
+        <ul class="mb-8 space-y-3">
+          {addresses.map((a) => (
+            <li class="rounded-lg border border-line bg-surface px-4 py-4 text-sm">
+              <div class="mb-1 flex items-center justify-between gap-3">
+                <div class="font-medium text-ink">
+                  {a.name}
+                  {a.label && <span class="ml-2 text-xs font-normal text-faint">{a.label}</span>}
+                </div>
+                {a.is_default === 1 && (
+                  <span class="rounded-full border border-line px-2 py-0.5 text-xs text-muted">
+                    {t('store.address.default')}
+                  </span>
+                )}
+              </div>
+              <div class="text-muted">
+                {a.line1}{a.line2 && `, ${a.line2}`}<br />
+                {a.city}{a.state && `, ${a.state}`} {a.postal}<br />
+                {a.country}{a.phone && ` · ${a.phone}`}
+              </div>
+              <div class="mt-3 flex items-center gap-4">
+                {a.is_default !== 1 && (
+                  <form method="POST" class="inline">
+                    <input type="hidden" name="action" value="default" />
+                    <input type="hidden" name="id" value={a.id} />
+                    <button type="submit" class="text-xs font-medium text-accent">
+                      {t('store.address.set_default')}
+                    </button>
+                  </form>
+                )}
+                <form
+                  method="POST"
+                  class="inline"
+                  onsubmit={`return confirm('${t('store.address.delete_confirm').replace(/'/g, "\\'")}')`}
+                >
+                  <input type="hidden" name="action" value="delete" />
+                  <input type="hidden" name="id" value={a.id} />
+                  <button type="submit" class="text-xs font-medium text-muted hover:text-red-600">
+                    {t('store.address.delete')}
+                  </button>
+                </form>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )
+    }
+
+    <h2 class="mb-4 font-serif text-xl tracking-tight">{t('store.address.save')}</h2>
+    <form method="POST" class="space-y-3">
+      <input type="hidden" name="action" value="create" />
+      <div>
+        <label class="mb-1 block text-xs font-medium text-muted" for="name">{t('store.checkout.full_name')}</label>
+        <input
+          id="name"
+          name="name"
+          required
+          autocomplete="name"
+          value={values.name}
+          class="w-full rounded-md border border-line px-3 py-2"
+        />
+        {errors.name && <p class="mt-1 text-xs text-red-700">{errorText('name', errors.name)}</p>}
+      </div>
+      <div>
+        <label class="mb-1 block text-xs font-medium text-muted" for="line1">{t('store.checkout.address')}</label>
+        <input
+          id="line1"
+          name="line1"
+          required
+          autocomplete="address-line1"
+          value={values.line1}
+          class="w-full rounded-md border border-line px-3 py-2"
+        />
+        {errors.line1 && <p class="mt-1 text-xs text-red-700">{errorText('line1', errors.line1)}</p>}
+      </div>
+      <div>
+        <label class="mb-1 block text-xs font-medium text-muted" for="line2">{t('store.checkout.address2')}</label>
+        <input
+          id="line2"
+          name="line2"
+          autocomplete="address-line2"
+          value={values.line2}
+          class="w-full rounded-md border border-line px-3 py-2"
+        />
+        {errors.line2 && <p class="mt-1 text-xs text-red-700">{errorText('line2', errors.line2)}</p>}
+      </div>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label class="mb-1 block text-xs font-medium text-muted" for="city">{t('store.checkout.city')}</label>
+          <input
+            id="city"
+            name="city"
+            required
+            autocomplete="address-level2"
+            value={values.city}
+            class="w-full rounded-md border border-line px-3 py-2"
+          />
+          {errors.city && <p class="mt-1 text-xs text-red-700">{errorText('city', errors.city)}</p>}
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium text-muted" for="state">{t('store.checkout.state')}</label>
+          <input
+            id="state"
+            name="state"
+            autocomplete="address-level1"
+            value={values.state}
+            class="w-full rounded-md border border-line px-3 py-2"
+          />
+          {errors.state && <p class="mt-1 text-xs text-red-700">{errorText('state', errors.state)}</p>}
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium text-muted" for="postal">{t('store.checkout.postal_code')}</label>
+          <input
+            id="postal"
+            name="postal"
+            required
+            autocomplete="postal-code"
+            value={values.postal}
+            class="w-full rounded-md border border-line px-3 py-2"
+          />
+          {errors.postal && <p class="mt-1 text-xs text-red-700">{errorText('postal', errors.postal)}</p>}
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium text-muted" for="country">{t('store.address.country_code')}</label>
+          <input
+            id="country"
+            name="country"
+            required
+            maxlength="2"
+            autocomplete="country"
+            value={values.country}
+            class="w-full rounded-md border border-line px-3 py-2 uppercase"
+          />
+          {errors.country && <p class="mt-1 text-xs text-red-700">{errorText('country', errors.country)}</p>}
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium text-muted" for="phone">{t('store.address.phone')}</label>
+          <input
+            id="phone"
+            name="phone"
+            autocomplete="tel"
+            value={values.phone}
+            class="w-full rounded-md border border-line px-3 py-2"
+          />
+          {errors.phone && <p class="mt-1 text-xs text-red-700">{errorText('phone', errors.phone)}</p>}
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium text-muted" for="label">{t('store.address.label')}</label>
+          <input
+            id="label"
+            name="label"
+            value={values.label}
+            class="w-full rounded-md border border-line px-3 py-2"
+          />
+          {errors.label && <p class="mt-1 text-xs text-red-700">{errorText('label', errors.label)}</p>}
+        </div>
+      </div>
+      <button
+        type="submit"
+        class="rounded-md bg-brand px-4 py-2.5 font-medium text-on-brand hover:bg-brand-hover"
+      >{t('store.address.save')}
+      </button>
+    </form>
+  </div>
+</Layout>

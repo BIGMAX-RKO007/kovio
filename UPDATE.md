@@ -5,6 +5,55 @@
 
 ---
 
+## 2026-12-04 · 第 13 次更新（P2 多币种展示，Medusa 语义）
+
+### 原因
+P2 要求多币种。按 Medusa 的语义落地：价格以「每个商品 × 每个币种」显式保存，汇率换算只作为没有显式价格时的兜底；币种由店面选择器决定，而不是由商品行自带的 currency 决定。
+
+### 内容
+- 新增迁移 `0042_currency.sql`：`currency(code PK, name, symbol, rate_to_base, updated_at)` + `product_price(product_id, currency_code, amount_cents, PK(product_id, currency_code))`，种子 USD/EUR/JPY/GBP/CNY
+- 新增 `src/features/currency/`：`db.ts`（读取币种、cookie 解析、覆盖价查询）、`price.ts`（跨小数位换算 + 覆盖价优先，纯函数）、`refresh.ts`（汇率刷新）、`index.ts`（绑定 D1 的 `priceContextFor`）
+- 换算走 major unit 再回 minor unit，JPY（0 位小数）等币种不会被少算 100 倍
+- middleware 的 settings/menus 批量读里加入第三次 `currencies` 查询，一次批量得到币种表；`locals.currencies` + `locals.displayCurrency` 供页面与 Header 使用（不额外增加 D1 往返）
+- 新增 `POST /api/currency`：校验币种确实存在，写 `currency` cookie（1 年、lax），`redirect` 只接受同源路径，防开放重定向
+- 新增 `StoreCurrencyControl.astro`（原生 form + noscript 兜底），接入 default/kovio/market/studio 四个主题的 Header；仅在公开浏览页显示（`/`、`/products*`、`/categories/*`、`/search`、`/pages/*`），购物车/结账不显示
+- 目录、分类、搜索、商品详情全部接入展示币种：卡片价、详情价、变体价、加购项差价、关联推荐、JSON-LD `price`/`priceCurrency` 使用同一套换算；`product_price` 有显式价时优先使用
+- `src/worker.ts` 的 5 分钟 cron 增加 `refreshCurrencyRates`：仅当币种行超过 6 小时未更新才请求 Frankfurter（ECB 参考汇率，无 key），失败只保留旧汇率，不影响店面
+- i18n：新增 `store.currency.label` × 7 语言
+- 新增 7 个币种换算/解析单测；`loadCatalogPage` / `loadProductDetail` 的入参由 `currency` 改为 `price: DisplayPriceContext`
+
+### 结果
+- `astro check`：0 errors；全量测试：954/954；`theme:check`：ok
+- `npm run deploy` 成功：远程 D1 已应用 0042（`currency` 5 行），Worker 版本 `73489eee-3fdc-4d01-b0a5-7c96c1b9a932`
+- 线上冒烟：`/en/` 出现 5 币种选择器；POST EUR 后 24 个卡片价变 €，商品详情 `data-currency="EUR"`、JSON-LD `"priceCurrency":"EUR"`；`/en/cart` 不出现选择器
+- 本地冒烟：写入 `product_price` EUR 覆盖价后，卡片与详情均显示 €99.99（覆盖价优先于换算），已清理该测试行
+
+### 边界（重要）
+- 本次是「展示币种」：购物车/结账仍按店铺本币（`config.currency`，当前 USD）计价与收款；`product_price` 只影响展示价，不改变 Stripe/闪电网络的实际扣款金额
+- 若要让顾客真正按所选币种结算，需要把换算下沉到 cart/checkout/payments，并处理运费/税费/退款/后台营收汇总的多币种口径；属于下一阶段
+- 当前 `wrangler.jsonc` 的 `cache.enabled=false`，cookie 维度的页面不会进共享缓存；若后续开启 Workers Caching，需要先为币种设计缓存键，否则可能把本币页面发给选了外币的顾客
+
+---
+
+## 2026-12-04 · 第 12 次更新（P1 补漏：顾客地址簿）
+
+### 原因
+P1 Customer Portal 的登录、订单历史已具备，但缺少地址簿，顾客无法保存常用收货地址。
+
+### 内容
+- 新增迁移 `0041_customer_addresses.sql`：`customer_addresses` 表（email 归属、label/收件人/街道/城市/省/邮编/国家/电话、is_default、created_at），email 索引
+- 新增 `src/features/account/addressValidation.ts`：纯校验函数（必填/长度/2 位国家码/电话格式），前后端共用；配 6 个单测
+- 新增 `src/features/account/addresses.ts`：列表/新增/删除/设默认。所有语句都带 `email = ?`，跨账号 id 匹配 0 行（防 IDOR）；首条地址自动设为默认；设默认用 batch 先清后置
+- 新增 `/[lang]/account/addresses`：地址卡片列表（默认徽标 / 设默认 / 删除确认）+ 新增表单；POST 后 303 重定向回本页（PRG），校验失败保留输入并逐字段提示
+- `/account` 头部加入「管理地址」入口
+- i18n：新增 15 个键 × 7 语言（英文源 + 本地 Hermes 模型翻译 6 语），表单字段复用既有 checkout 文案键
+
+### 结果
+- `astro check`：0 errors；全量测试：946/946（含新增 6 个地址校验单测）
+- 前置条件：地址簿依赖「顾客账号」功能（Admin → Settings 开启 Accounts + 配置邮箱发信）；当前线上该开关未开启，`/account/*` 仍 303 回首页
+
+---
+
 ## 2026-12-04 · 第 11 次更新（P0 闭环：admin 翻译管理 UI）
 
 ### 原因

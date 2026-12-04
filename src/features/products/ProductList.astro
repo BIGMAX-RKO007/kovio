@@ -7,6 +7,7 @@ import { env } from 'cloudflare:workers';
 import Catalog from '#theme/Catalog.astro';
 import { loadCatalogPage } from '../storefront/catalog';
 import { getConfig } from '../../config';
+import { fallbackCurrency, priceContextFor } from '../currency';
 
 /**
  * The catalog list. Mounted at `/` and at `/products` — the store needs a URL
@@ -26,13 +27,16 @@ interface Props {
 
 const { eyebrow = t('store.catalog.shop'), heading = t('store.catalog.all_products') } = Astro.props;
 
+const config = getConfig();
+const displayCurrency = Astro.locals.displayCurrency ?? fallbackCurrency(config.currency);
+
 const model = await loadCatalogPage(env.DB, {
   locale,
   base: Astro.url.pathname,
   searchParams: Astro.url.searchParams,
   responseHeaders: Astro.response.headers,
-  imageBaseUrl: getConfig().images.baseUrl,
-  currency: getConfig().currency,
+  imageBaseUrl: config.images.baseUrl,
+  price: priceContextFor(env.DB, config.currency, displayCurrency),
   delivery: Astro.locals.settings?.imageDelivery,
   eyebrow,
   heading,

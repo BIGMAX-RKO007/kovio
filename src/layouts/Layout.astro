@@ -7,6 +7,8 @@ const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
 const t = createTranslator(locale);
 import { env } from 'cloudflare:workers';
 import { getConfig } from '../config';
+import { isPublicStorefrontPath } from '../features/cache/public';
+import { fallbackCurrency } from '../features/currency';
 import { publicOrigin } from '../features/http/origin';
 import { normalizeSearchQuery } from '../features/search/query';
 import { EMPTY_MENUS, visibleItems } from '../features/navigation/db';
@@ -63,10 +65,17 @@ const accountsOn =
 const announcement = Astro.locals.settings?.announcement ?? '';
 const announcementHref = Astro.locals.settings?.announcementHref ?? '';
 const pageTitle = title ? `${title} — ${storeName}` : storeName;
+const { path: pathWithoutLocale } = stripLocale(Astro.url.pathname);
 const query =
-  stripLocale(Astro.url.pathname).path === '/search'
+  pathWithoutLocale === '/search'
     ? normalizeSearchQuery(Astro.url.searchParams.get('q') ?? '')
     : '';
+// Runtime display currency, resolved by middleware from the cookie. The picker
+// is browse-only: cart and checkout still settle in the base currency, so
+// offering a switch there would advertise a price the rail does not charge.
+const displayCurrency = Astro.locals.displayCurrency ?? fallbackCurrency(config.currency);
+const currencies = Astro.locals.currencies ?? [displayCurrency];
+const showCurrency = isPublicStorefrontPath(pathWithoutLocale);
 
 const desc = (description ?? `Shop ${storeName}.`).slice(0, 160);
 const origin = publicOrigin(Astro.url.origin, env.CANONICAL_ORIGIN);
@@ -93,6 +102,13 @@ const shell = buildShellModel({
   searchQuery: query,
   cartEnabled,
   accountsEnabled: accountsOn,
+  currency: showCurrency
+    ? {
+        options: currencies,
+        current: displayCurrency.code,
+        redirect: `${Astro.url.pathname}${Astro.url.search}`,
+      }
+    : null,
 });
 ---
 
