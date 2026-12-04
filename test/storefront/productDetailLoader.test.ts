@@ -55,6 +55,11 @@ vi.mock('../../src/features/search', () => ({
 vi.mock('../../src/features/payments', () => ({
   enabledMethods: vi.fn(() => []),
 }));
+// No translation rows are seeded in this fixture; fall back to source names.
+vi.mock('../../src/features/translations', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/features/translations')>();
+  return { ...actual, listTranslations: vi.fn(async () => new Map()) };
+});
 
 const { loadProductDetail } = await import('../../src/features/storefront/productDetail');
 

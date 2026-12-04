@@ -14,6 +14,7 @@ import { MAX_PUBLIC_PAGE, paginate, queryHref, requestedPage } from '../../pagin
 import Pagination from '../../components/Pagination.astro';
 import { normalizeSearchQuery } from '../../features/search/query.ts';
 import { addCacheTags, productCacheTags } from '../../features/cache/tags.ts';
+import { listTranslations, applyTranslations, translatableFields } from '../../features/translations';
 
 const q = normalizeSearchQuery(Astro.url.searchParams.get('q') ?? '');
 const PAGE_SIZE = 24;
@@ -53,6 +54,16 @@ addCacheTags(
   Astro.response.headers,
   productCacheTags([...products, ...fillers].map((product) => product.public_id)),
 );
+// Localize the result/filler titles the same way as the category pages.
+const resultTx = await listTranslations(
+  env.DB,
+  'product',
+  [...products, ...fillers].map((p) => p.id),
+  locale,
+);
+const txFields = translatableFields('product');
+const localizedProducts = applyTranslations(products, (p) => p.id, txFields, resultTx);
+const localizedFillers = applyTranslations(fillers, (p) => p.id, txFields, resultTx);
 // Cards are built here, where the store's image settings are known; the
 // template receives resolved models. Only the first result is the LCP image.
 const cardOptions = {
@@ -62,10 +73,10 @@ const cardOptions = {
   delivery: Astro.locals.settings?.imageDelivery,
   sizes: '(min-width: 1024px) 352px, calc(50vw - 36px)',
 };
-const cards = products.map((product, i) =>
+const cards = localizedProducts.map((product, i) =>
   buildProductCard(product, { ...cardOptions, priority: i === 0 }),
 );
-const fillerCards = fillers.map((product) => buildProductCard(product, cardOptions));
+const fillerCards = localizedFillers.map((product) => buildProductCard(product, cardOptions));
 ---
 
 <Layout title={q ? t('store.search.title_with_query', { query: q }) : t('store.nav.search')}>

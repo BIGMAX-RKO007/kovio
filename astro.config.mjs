@@ -41,15 +41,9 @@ const themeStamp = {
 
 export default defineConfig({
   output: 'server',
-  // i18n：全带语言前缀（/ja/...、/en/...），默认语言 ja。
-  // 路由物理目录在 src/pages/[lang]/；本配置负责 locale 识别基础。
-  i18n: {
-    locales: ['ja', 'en', 'fr', 'de', 'it', 'es', 'pt-BR'],
-    defaultLocale: 'ja',
-    routing: {
-      prefixDefaultLocale: true,
-    },
-  },
+  // i18n 完全由 src/pages/[lang] 物理路由 + src/middleware.ts 自定义实现
+  // （locale 识别、前缀跳转、剥离）。不启用 Astro 内置 i18n 配置：它会与
+  // [lang] 动态路由冲突，吞掉 admin/ 等 [lang] 目录外的页面路由导致 404。
   integrations: [themeStamp],
   // Replaced by the equivalent middleware guard so the bearer-capability
   // /pay/otk_… form can support clients that omit Origin without weakening

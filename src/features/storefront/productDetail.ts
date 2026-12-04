@@ -13,6 +13,7 @@ import { formatMoney, toMajorUnits, currencyDecimals } from '../../money';
 import { requirePublicId } from '../catalog/serialize';
 import { buildProductCard } from './productCard';
 import { localizedPath } from '../../i18n/url';
+import { listTranslations, applyTranslations, translatableFields } from '../translations';
 import type { Locale } from '../../i18n/config';
 import type {
   ProductDetailModel,
@@ -104,6 +105,31 @@ export async function loadProductDetail(
     listProductImages(db, product.id),
   ]);
 
+  // Localize the product title/description and its category labels. One
+  // concurrent round-trip; each translation falls back to the source value when
+  // a locale has no published row.
+  const [categoryTx, productTx] = await Promise.all([
+    listTranslations(
+      db,
+      'category',
+      categories.map((c) => c.id),
+      options.locale,
+    ),
+    listTranslations(db, 'product', [product.id], options.locale),
+  ]);
+  const localizedCategories = applyTranslations(
+    categories,
+    (c) => c.id,
+    translatableFields('category'),
+    categoryTx,
+  );
+  const localizedProduct = applyTranslations(
+    [product],
+    (p) => p.id,
+    translatableFields('product'),
+    productTx,
+  )[0];
+
   const semantic = storedRelated ?? [];
   let related = semantic;
   if (related.length < RELATED_TARGET) {
@@ -111,6 +137,19 @@ export async function loadProductDetail(
     const byCategory = await relatedProducts(db, product.id, RELATED_TARGET + semantic.length);
     related = [...related, ...byCategory.filter((p) => !seen.has(p.id))].slice(0, RELATED_TARGET);
   }
+  // Related cards are product names too; localize them with the same mechanism.
+  const relatedTx = await listTranslations(
+    db,
+    'product',
+    related.map((p) => p.id),
+    options.locale,
+  );
+  const localizedRelated = applyTranslations(
+    related,
+    (p) => p.id,
+    translatableFields('product'),
+    relatedTx,
+  );
 
   const hasVariants = variants.length > 0;
   const state = stockState(product.stock);
@@ -151,7 +190,7 @@ export async function loadProductDetail(
       // The first frame is what a shopper sees before scrolling, so it is the
       // page's LCP candidate. Saying so on the model keeps the rendered
       // attributes and the fade decision from drifting apart.
-      hero: { ...hero, alt: image.alt || product.name, priority: index === 0 },
+      hero: { ...hero, alt: image.alt || localizedProduct.name, priority: index === 0 },
       thumbnail: { ...thumbnail, alt: '', priority: false },
     };
   });
@@ -165,9 +204,11 @@ export async function loadProductDetail(
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Product',
-    name: product.name,
+    name: localizedProduct.name,
     // Structured data wants prose, not Markdown syntax characters.
-    ...(product.description ? { description: markdownExcerpt(product.description, 5000) } : {}),
+    ...(localizedProduct.description
+      ? { description: markdownExcerpt(localizedProduct.description, 5000) }
+      : {}),
     image: new URL(imagePath, options.origin).href,
     offers: {
       '@type': 'Offer',
@@ -191,19 +232,21 @@ export async function loadProductDetail(
     backfillRelated:
       storedRelated === null ? () => storeRelatedIds(product.id, RELATED_TARGET) : null,
     seo: {
-      title: product.name,
+      title: localizedProduct.name,
       // Meta/og description: plain text, truncated on a word boundary.
-      description: product.description ? markdownExcerpt(product.description, 160) : null,
+      description: localizedProduct.description
+        ? markdownExcerpt(localizedProduct.description, 160)
+        : null,
       imagePath,
       // Escape "<" so a product name can't break out of the <script> tag.
       jsonLd: JSON.stringify(jsonLd).replace(/</g, '\\u003c'),
     },
     model: {
       id: requirePublicId(product.public_id, product.id, 'product'),
-      name: product.name,
-      description: product.description,
-      descriptionHtml: product.description
-        ? renderMarkdown(product.description, { baseUrl: options.imageBaseUrl })
+      name: localizedProduct.name,
+      description: localizedProduct.description,
+      descriptionHtml: localizedProduct.description
+        ? renderMarkdown(localizedProduct.description, { baseUrl: options.imageBaseUrl })
         : null,
       formattedPrice: formatMoney(displayPriceCents, options.currency),
       priceCents: product.price_cents,
@@ -214,13 +257,13 @@ export async function loadProductDetail(
       // count means nothing when the variant is the inventory unit.
       lowStock: !hasVariants && state === 'low',
       digitalDelivery: Boolean(product.file_key),
-      categories: categories.map((category) => ({
+      categories: localizedCategories.map((category) => ({
         text: category.name,
         href: localizedPath(options.locale, `/categories/${category.slug}`),
       })),
       images,
-      heroImage: heroImage(product, options),
-      related: related.map((candidate) =>
+      heroImage: heroImage(localizedProduct, options),
+      related: localizedRelated.map((candidate) =>
         buildProductCard(candidate, {
           locale: options.locale,
           baseUrl: options.imageBaseUrl,

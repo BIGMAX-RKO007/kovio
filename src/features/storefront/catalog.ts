@@ -1,6 +1,7 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { listProducts, countProducts } from '../products/db';
 import { listCategories, childrenOf } from '../categories/db';
+import { listTranslations, applyTranslations, translatableFields } from '../translations';
 import { orderByClause, parseStoreSortQuery, STORE_SORTS } from '../products/sort';
 import { MAX_PUBLIC_PAGE, paginate, queryHref } from '../../pagination';
 import { addCacheTags, productCacheTags } from '../cache/tags';
@@ -132,13 +133,41 @@ export async function loadCatalogPage(
   const order = orderByClause(sort, dir);
 
   const [total, categories] = await Promise.all([countProducts(db), listCategories(db)]);
+  // Localize category names for the current locale. The main table is the
+  // source of truth (English seed); the translation table overrides field by
+  // field, and any missing translation falls back to the main-table value.
+  const categoryTx = await listTranslations(
+    db,
+    'category',
+    categories.map((c) => c.id),
+    options.locale,
+  );
+  const localizedCategories = applyTranslations(
+    categories,
+    (c) => c.id,
+    translatableFields('category'),
+    categoryTx,
+  );
   const { page, offset, totalPages } = paginate(
     options.searchParams,
     total,
     PAGE_SIZE,
     MAX_PUBLIC_PAGE,
   );
-  const products = await listProducts(db, PAGE_SIZE, offset, order);
+  const rawProducts = await listProducts(db, PAGE_SIZE, offset, order);
+  // Localize card titles/descriptions on the same principle as categories.
+  const productTx = await listTranslations(
+    db,
+    'product',
+    rawProducts.map((p) => p.id),
+    options.locale,
+  );
+  const products = applyTranslations(
+    rawProducts,
+    (p) => p.id,
+    translatableFields('product'),
+    productTx,
+  );
 
   addCacheTags(
     options.responseHeaders,
@@ -148,7 +177,7 @@ export async function loadCatalogPage(
   return {
     eyebrow: options.eyebrow,
     heading: options.heading,
-    categories: childrenOf(categories, null).map((category) => ({
+    categories: childrenOf(localizedCategories, null).map((category) => ({
       text: category.name,
       href: localizedPath(options.locale, `/categories/${category.slug}`),
     })),

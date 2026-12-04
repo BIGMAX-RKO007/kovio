@@ -5,6 +5,64 @@
 
 ---
 
+## 2026-12-04 · 第 09 次更新（动态内容本地化：商品名 + 描述，本地 AI 翻译）
+
+### 原因
+分类名已本地化，但 30 个商品的名称与描述仍是英文源文本，列表/详情/搜索/推荐卡片在非英语语言下仍显示英文，内容层只完成了一半。
+
+### 内容
+- 修正 `TRANSLATABLE_FIELDS` 列名错误：`product: ['title','description']` → `['name','description']`、`menu_item: ['text']` → `['label']`（真实表列名，原先写错会导致 B 范围完全不生效）
+- 用本地 AI 网关（`http://127.0.0.1:4000/v1`，`local-heavy`，OpenAI 兼容）批量翻译 30 个商品的 name+description 到 6 个非英语语言；prompt 强制 name/description 分开、不合并、不省略键
+- 生成 `seed-product-translations.sql`：180 行（30 商品 × 6 语言），ON CONFLICT 更新；英语为源语言回退原值
+- 接线电商渲染点：`catalog.ts` 列表卡片标题/描述、`productDetail.ts` 详情页（h1/描述/SEO title&description/JSON-LD/图片 alt/推荐商品卡片）、`search.astro` 搜索结果与补位卡片
+- 抽检 30/30 完整性无缺失，质量可用（个别词如德语 Beanie 译作 "Bieber" 属模型小瑕疵，可后续人工微调）
+
+### 结果
+- `astro check`：0 errors
+- 全量测试：931/931 通过
+- `astro build` + `npm run deploy`：成功
+- 远程 D1 商品翻译 180 行写入
+- 线上冒烟：7 语言列表卡片、商品详情 h1+描述、搜索结果均已本地化（如 `/fr/products` 显示「Journal à couverture rigide en lin」）
+
+---
+
+## 2026-12-04 · 第 08 次更新（动态内容本地化：分类名多语言）
+
+### 原因
+UI 文案已七语言本地化，但分类名等来自 DB 的动态内容只有英文（来源语言），切到其他语言后分类导航、分类详情页标题、商品页分类标签仍是英文——内容层没跟上界面层。
+
+### 内容
+- 参考 Medusa `translation` 模块的设计，新增通用 translation 表（`migrations/0040_translation.sql`）：`reference`(实体类型) / `reference_id`(TEXT) / `locale_code` / `translations`(JSON TEXT) / `status`(`draft`|`published`，仅 published 展示)；唯一索引 `(reference,reference_id,locale_code)`，查询索引 `(reference,locale_code)`。一张表服务所有实体，不直接 import Medusa 代码（依赖 MikroORM + Postgres + 长驻 Node，与 Workers/D1 不兼容），只复用设计模式
+- 新增 `src/features/translations/`：`settings.ts`（可翻译字段白名单 `TRANSLATABLE_FIELDS = { category:['name'], product:['title','description'], menu_item:['text'] }` + `translatableFields()`）、`db.ts`（`listTranslations` 批量查、跳过坏 JSON、只取 published；`upsertTranslation` INSERT…ON CONFLICT）、`apply.ts`（`applyTranslations` 覆盖声明字段，缺失/空值回退原值，无变化时返回原对象引用）、`index.ts` 统一导出、`apply.test.ts`（6 单测）
+- 接线三处渲染点：`catalog.ts` 分类导航、`src/pages/[lang]/categories/[slug].astro` 分类详情页（Layout title / h1 / 面包屑 trail / 子分类链接，一次批量查询覆盖页面所有分类 id）、`productDetail.ts` 商品页分类标签
+- `seed-category-translations.sql`：6 分类 × 7 语言 = 42 行 seed，ON CONFLICT 更新
+- 修复 2 个既有测试：`catalog.test.ts` / `productDetailLoader.test.ts` 传 `{} as D1Database`，新 `listTranslations` 调用 `db.prepare` 报错 → mock translations 模块只 stub DB 查询（返回空 Map），保留 `applyTranslations` 真实逻辑，覆盖「无翻译时回退原值」路径
+
+### 结果
+- `astro check`：0 errors
+- 全量测试：931/931 通过
+- `astro build`：成功
+- 远程 D1 迁移建表 + seed 42 行；线上冒烟：7 语言分类导航、分类详情页 h1、商品页分类标签均已本地化（ja 显示「衣料品/文房具…」）
+- 未提交 git
+
+---
+
+## 2026-12-04 · 第 07 次更新（admin 404 修复：移除 Astro 内置 i18n 配置）
+
+### 原因
+启用七语言后 `/admin/login` 返回 404，但 `/api/*` 正常。根因是 `astro.config.mjs` 里同时启用了 Astro **内置 i18n 配置块**（`i18n: { locales, defaultLocale, routing:{prefixDefaultLocale:true} }`）和项目自定义的 `src/pages/[lang]/` 物理路由 + `src/middleware.ts`。内置 i18n 接管了 `.astro` 页面的路由匹配，把 `[lang]/` 之外的路径段（如 `/admin/login` 的 `admin`/`login`）当成 locale 候选匹配失败 → 404；`.ts` API 路由不走页面路由故不受影响。
+
+### 内容
+- 移除 `astro.config.mjs` 的 `i18n:` 配置块，只保留自定义 `[lang]` + middleware 这一套手动路由
+- grep 确认 `src/` 无任何 Astro 内置 i18n API 调用（`Astro.currentLocale` / `preferredLocale` 等），i18n 完全靠 `src/i18n/` 自定义实现，内置配置块冗余且有害
+
+### 结果
+- 本地 + 线上 `/admin/login` → 200，`/admin` → 303 跳登录；店面 `/ja`、`/fr/products` 不受影响
+- `astro check`：0 errors
+- 已部署，未提交 git
+
+---
+
 ## 2026-12-04 · 第 06 次更新（i18n 七语言 + 站内链接本地化 + SEO 收尾）
 
 ### 原因

@@ -28,6 +28,7 @@ import CatalogSort from '../../../features/storefront/controls/CatalogSort.astro
 import { buildSortModel } from '../../../features/storefront/catalog.ts';
 import { catalogPath } from '../../../features/settings/home.ts';
 import { addCacheTags, productCacheTags } from '../../../features/cache/tags.ts';
+import { listTranslations, applyTranslations, translatableFields } from '../../../features/translations';
 
 const { slug } = Astro.params;
 const category = slug ? await getCategoryBySlug(env.DB, slug) : null;
@@ -43,12 +44,23 @@ const { sort, dir } = parseStoreSortQuery(
 const order = orderByClause(sort, dir);
 
 const PAGE_SIZE = 24;
-const [trail, categories, total] = await Promise.all([
+const [trailRows, categoryRows, total] = await Promise.all([
   ancestors(env.DB, category.id),
   listCategories(env.DB),
   countProductsInCategory(env.DB, category.id),
 ]);
-const subcats = childrenOf(categories, category.id);
+// Localize every category name shown here: the current category (title + h1),
+// the breadcrumb trail, and the subcategory links. One batched lookup covers
+// all of them; missing translations fall back to the source name.
+const allCategoryIds = Array.from(
+  new Set([category.id, ...trailRows.map((c) => c.id), ...categoryRows.map((c) => c.id)]),
+);
+const categoryTx = await listTranslations(env.DB, 'category', allCategoryIds, locale);
+const txFields = translatableFields('category');
+const localizedCategories = applyTranslations(categoryRows, (c) => c.id, txFields, categoryTx);
+const trail = applyTranslations(trailRows, (c) => c.id, txFields, categoryTx);
+const localizedCategory = applyTranslations([category], (c) => c.id, txFields, categoryTx)[0];
+const subcats = childrenOf(localizedCategories, category.id);
 const { page, offset, totalPages } = paginate(
   Astro.url.searchParams,
   total,
@@ -80,7 +92,7 @@ const hrefFor = (p: number) =>
 const shopHref = localizedPath(locale, catalogPath(Astro.locals.settings?.homePage));
 ---
 
-<Layout title={category.name}>
+<Layout title={localizedCategory.name}>
   <nav class="mb-4 flex flex-wrap gap-x-2 text-xs uppercase tracking-widest text-faint">
     <a href={shopHref} class="hover:text-brand">{t('store.catalog.shop')}</a>
     {
@@ -95,7 +107,7 @@ const shopHref = localizedPath(locale, catalogPath(Astro.locals.settings?.homePa
     }
   </nav>
 
-  <h1 class="mb-8 font-serif text-4xl tracking-tight sm:text-5xl">{category.name}</h1>
+  <h1 class="mb-8 font-serif text-4xl tracking-tight sm:text-5xl">{localizedCategory.name}</h1>
 
   {
     subcats.length > 0 && (

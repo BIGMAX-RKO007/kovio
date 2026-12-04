@@ -55,6 +55,12 @@ vi.mock('../../src/features/categories/db', () => ({
     categories.filter((category) => category.parent_id === parentId),
   ),
 }));
+// No translation rows are seeded in this fixture; the loader should still fall
+// back to the source category names. Stub only the DB hit, keep applyTranslations.
+vi.mock('../../src/features/translations', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/features/translations')>();
+  return { ...actual, listTranslations: vi.fn(async () => new Map()) };
+});
 
 const model = (overrides: Partial<CatalogPageModel> = {}): CatalogPageModel => ({
   eyebrow: 'Shop',
