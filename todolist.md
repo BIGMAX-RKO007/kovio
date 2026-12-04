@@ -72,8 +72,8 @@
 | 优先级 | 模块 | 难度 | 工期 | 理由 | 状态 |
 |---|---|---|---|---|---|
 | **P0** | **i18n / 多语言** | 🟢 | 5~7 天 | 用户明确点名，国际化是跨境电商基础，路由层改造 | ✅ 已完成（2026-12-04） |
-| **P1** | Customer Portal | 🟠 | 7~10 天 | 已有 accounts 开关 + KV session + password hash 全部可复用 | ⬜ 未开始 |
-| **P2** | Multi-currency / Exchange | 🟠 | 3~5 天 | build-time currency 可扩展 + 新表 + cron 拉汇率 | ⬜ 未开始 |
+| **P1** | Customer Portal | 🟠 | 7~10 天 | 已有 accounts 开关 + KV session + password hash 全部可复用 | 🟡 功能代码已完成（2026-12-04）：登录/订单历史/地址簿；线上待开启 Accounts 并配置邮箱后验收 |
+| **P2** | Multi-currency / Exchange | 🟠 | 3~5 天 | build-time currency 可扩展 + 新表 + cron 拉汇率 | 🟡 展示与汇率刷新已完成（2026-12-04）：5 币种、显式价格优先、汇率兜底；按所选币种结账尚未实现 |
 | **P3** | API Keys | 🟢 | 3 天 | 简单表 + 中间件 | ⬜ 未开始 |
 | **P4** | Admin RBAC | 🟠 | 5 天 | admins 表 + 角色枚举 + middleware | ⬜ 未开始 |
 | P5 | Promotion Engine | 🟠 | 5~7 天 | promotion_rules 表 + 规则引擎 | ⬜ 未开始 |
