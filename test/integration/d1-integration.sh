@@ -25,24 +25,16 @@ npx wrangler d1 execute DB --local --persist-to "$state_dir" \
   --command "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 30) INSERT INTO products (name, slug, description, price_cents, stock) SELECT 'Pagination Item ' || n, 'pagination-item-' || n, 'pagination fixture', 1000 + n, 10 FROM seq;" >/dev/null
 npx wrangler d1 execute DB --local --persist-to "$state_dir" \
   --command "INSERT INTO categories (name, slug) VALUES ('Apparel', 'apparel'); INSERT INTO product_categories (product_id, category_id) SELECT p.id, c.id FROM products p, categories c WHERE p.slug = 'sample-tee' AND c.slug = 'apparel';" >/dev/null
-image_bucket="$(node -e '
-  const config = require("node:fs").readFileSync("wrangler.jsonc", "utf8");
-  const match = config.match(/"binding"\s*:\s*"BUCKET"[\s\S]*?"bucket_name"\s*:\s*"([^"]+)"/);
-  if (!match) throw new Error("BUCKET binding is missing a bucket_name");
-  process.stdout.write(match[1]);
-')"
-files_bucket="$(node -e '
-  const config = require("node:fs").readFileSync("wrangler.jsonc", "utf8");
-  const match = config.match(/"binding"\s*:\s*"FILES"[\s\S]*?"bucket_name"\s*:\s*"([^"]+)"/);
-  if (!match) throw new Error("FILES binding is missing a bucket_name");
-  process.stdout.write(match[1]);
-')"
-npx wrangler r2 object put "$image_bucket/media/cache-header-fixture.svg" \
-  --local --persist-to "$state_dir" --file public/favicon.svg \
-  --content-type image/svg+xml >/dev/null
-npx wrangler r2 object put "$files_bucket/deliverables/integration/guide.txt" \
-  --local --persist-to "$state_dir" --file README.md \
-  --content-type text/plain --cache-control 'private, no-store' >/dev/null
+# Storage fixtures live in the shared KV namespace under the adapter's own
+# prefixes (`img/` for public images, `dl/` for private deliverables); callers
+# keep passing unprefixed keys. KV has no per-key Cache-Control, so the reader
+# routes own those headers.
+npx wrangler kv key put "img/media/cache-header-fixture.svg" \
+  --binding STORAGE --local --persist-to "$state_dir" --path public/favicon.svg \
+  --metadata '{"contentType":"image/svg+xml"}' >/dev/null
+npx wrangler kv key put "dl/deliverables/integration/guide.txt" \
+  --binding STORAGE --local --persist-to "$state_dir" --path README.md \
+  --metadata '{"contentType":"text/plain"}' >/dev/null
 npx wrangler d1 execute DB --local --persist-to "$state_dir" \
   --command "UPDATE products SET file_key = 'deliverables/integration/guide.txt', file_name = 'integration-guide.txt', file_mime = 'text/plain', file_size_bytes = 1 WHERE slug = 'sample-tee';" >/dev/null
 # Fixture rows need valid public_ids (hex ⊂ the Crockford alphabet) — the
@@ -81,7 +73,7 @@ worker_pid="$!"
 # and the job dies at its 15-minute limit having printed nothing. A bound turns
 # that into a fast, legible failure with the worker log attached.
 catalog=""
-for _ in {1..40}; do
+for _ in {1..60}; do
   if catalog="$(curl --max-time 30 --fail --silent --show-error "http://127.0.0.1:$test_port/api/products?limit=1" 2>/dev/null)"; then
     break
   fi
@@ -89,7 +81,7 @@ for _ in {1..40}; do
     sed -n '1,160p' "$worker_log" >&2
     exit 1
   fi
-  sleep 0.25
+  sleep 1
 done
 
 if [[ -z "$catalog" ]]; then
@@ -143,7 +135,7 @@ sample_id="$(node -e '
 ' "$sample_page")"
 
 # The media library must exist and already contain every product image key, so
-# existing uploads are manageable without moving a single R2 object.
+# existing uploads are manageable without moving a single stored object.
 media_rows="$(npx wrangler d1 execute DB --local --persist-to "$state_dir" \
   --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('media','pages','page_media') ORDER BY name;")"
 for table in media page_media pages; do

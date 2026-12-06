@@ -17,9 +17,9 @@ const t = Astro.props.t;
  *
  * Two shapes, because they are genuinely different contracts. With options,
  * ONE form holds the selectors so both buttons share the chosen variant and
- * add-ons; Buy now overrides method and action so /express is a safe history
- * entry (Back never asks to resubmit). Without options there is nothing to
- * share, so each button is its own minimal form.
+ * add-ons; Buy now overrides method and action. Stripe keeps /express as a safe
+ * GET history entry; in-app rails POST directly to checkout. Without options
+ * there is nothing to share, so each button is its own minimal form.
  */
 interface Props {
   t: Translator;
@@ -114,7 +114,7 @@ const showAny = model.showAddToCart || model.showBuyNow;
               <button
                 type="submit"
                 formaction={model.expressAction}
-                formmethod="GET"
+                formmethod={model.expressMethod}
                 data-fullpage
                 class="rounded-md bg-brand px-8 py-3 text-sm font-medium uppercase tracking-wider text-on-brand transition hover:bg-brand-hover"
               >{t('store.product.buy_now')}
@@ -141,7 +141,7 @@ const showAny = model.showAddToCart || model.showBuyNow;
           </form>
         )}
         {!model.soldOut && model.showBuyNow && (
-          <form method="GET" action={model.expressAction}>
+          <form method={model.expressMethod} action={model.expressAction}>
             <input type="hidden" name="product_id" value={model.productId} />
             <button
               type="submit"

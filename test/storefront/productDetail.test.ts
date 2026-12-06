@@ -37,6 +37,7 @@ const purchase = (overrides: Partial<ProductPurchaseModel> = {}): ProductPurchas
   productId: 'prod_k7m2qx8vn6',
   cartAction: '/api/cart',
   expressAction: '/express',
+  expressMethod: 'GET',
   hasOptions: false,
   soldOut: false,
   showAddToCart: true,
@@ -137,6 +138,16 @@ describe('the purchase form', () => {
     expect(options).toContain('data-fullpage');
     expect(options).toContain('formaction="/express"');
     expect(options).toContain('formmethod="GET"');
+  });
+
+  it('posts Buy now directly to an in-app default rail', async () => {
+    const html = await render(ProductPurchaseForm, {
+      model: withOptions({ expressAction: '/api/checkout', expressMethod: 'POST' }),
+    });
+
+    expect(html).toContain('formaction="/api/checkout"');
+    expect(html).toContain('formmethod="POST"');
+    expect(html).toContain('data-fullpage');
   });
 
   it('makes a sold-out variant unselectable but still visible', async () => {

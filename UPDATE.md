@@ -5,6 +5,84 @@
 
 ---
 
+## 2026-12-06 · 第 17 次更新（P4 Guest Checkout：站内轨道 3 步压到 2 步）
+
+### 原因
+P4 验收标准是游客免注册、按“选规格 → 海外地址（含配送）→ 支付”在不超过 3 步内下单。Stripe 轨道天然合规（商品页 → express 选国家 → Stripe 托管页），但站内轨道（Lightning/OpenNode/Demo）原来是商品页 → express → 地址页 → 运费页 → 支付，共 4 页，超标。
+
+### 内容
+- `productDetail.ts` / `models.ts`：购买模型新增 `expressMethod`。默认轨道不是 Stripe 时，Buy now 以 POST 直达 `/api/checkout`（站内轨道自己的地址页），跳过只有一家轨道时无信息量的 express 支付方式选择页；默认 Stripe 时保持 GET `/express` 不变
+- `ProductPurchaseForm.astro`：Buy now 与无选项表单改用 `model.expressMethod`，不再硬编码 GET
+- `[lang]/checkout.astro`：地址页内嵌配送选择——按每个可选国家预先报价（`addressRates`），国家下拉切换时只启用对应国家运费；提交文案直接调起支付（如 “Pay with Bitcoin →”）。无 JS 时初始国家运费可用；改国家后由原运费页做服务端校验回退，错国家运费无法被提交扣款，原有 `selectedShipping`/重算/落单校验未动
+- express 页保留给 Stripe 与多轨道购物车场景；支付 Webhook 路径不变
+- 测试：`productDetail.test.ts` 增加 POST 直达断言，`productDetailLoader.test.ts` 期望改为直达 `/api/checkout` + POST
+
+### 结果
+- 单测（productDetail + loader）32/32、`astro check` 0 errors、构建通过；guest-access 与 shipping 两组集成测试改动后复跑全绿
+- 真实浏览器验收 PASS（本地 preview + 模拟 OpenNode 端点，未发生真实支付）：Large 规格 → 直达 `/en/checkout?method=opennode` 地址页（2 步）→ 填 CA 地址 → 选 Express（$15.00，总价 $43.00）→ 落到模拟 checkout；全程无注册/登录、无 express 页
+- 验收中途的一次失败是本地测试数据问题：手工插入的规格 `public_id` 只有 9 位且含 `l`，不符合 10 位 Crockford 格式被服务端拒绝；已在本地 D1 改为合法 ID（仅本地状态，未入仓、未动线上）
+- 本轮代码未提交、未部署，未操作远程 D1；本地测试数据（规格、跨国运费、模拟支付设置）只存在于本地 D1 状态，不得带入线上。下一项为 P5 国家/洲运费与满额包邮
+
+---
+
+## 2026-12-06 · 第 16 次更新（验证门禁清理与 OpenClaw 换模型对照）
+
+### 原因
+定位 `npm run verify` 的剩余失败来源，区分项目代码、本地环境与测试脚本过时三类问题；同时验证 OpenClaw 换用 Qwen3.5 后能否承担真实编码任务。
+
+### 内容
+- `mcp/package.json` 本来就声明了 `@types/node`，实际是 `mcp/node_modules` 未安装；在 `mcp/` 下执行 `npm ci` 后 `npx tsc -p mcp/tsconfig.json --noEmit` 通过，未新增或改动依赖声明
+- `package.json` 的 `verify` 移除 `scaffold:check`：该步骤依赖本 fork 从未收录的上游 `create-minshop` 子包；脚本本身保留，需要时单独执行
+- `d1-integration.sh` 的存储 fixture 从已移除的 `BUCKET`/`FILES` R2 绑定改为当前 `STORAGE` KV 的 `img/`、`dl/` 前缀；本地 Worker 冷启动等待由约 10 秒放宽到 60 秒
+- OpenClaw 以同一份 HMAC 任务卡、direct/lean/64K 配置分别跑 Gemma 4 与 Qwen3.5:9b，两次产物均用独立 Vitest 验收
+
+### 结果
+- 门禁结果：971/971 单测、`astro check` 0 errors、构建、CSS 检查、reservations/refunds/media/menus/guest-access/shipping/API Keys 七组集成均通过
+- 剩余阻塞为本地环境：该 Windows 上默认 `bash` 指向无发行版 WSL；改用 BusyBox 后，D1 脚本启动的本地 Worker 在就绪窗口内没有任何日志输出，也未监听端口。属测试载具限制，建议在 WSL 或 CI 执行该脚本，不再作为 P3 的代码问题
+- OpenClaw × Qwen3.5：产物 `hmac.ts` 缺少 `KOVIO1` 前缀、canonical 中写入 `[object Promise]`、重复 query 未去重、把 `HMAC-SHA256` 传给 `subtle.digest`，独立测试 5/5 失败。结合 Gemma 4 同样失败，判断瓶颈在 OpenClaw 的任务装配/自检闭环，而非模型本身；Hermes + Qwen3.5 仍是当前唯一可用的本地编码路径
+- 本轮未提交、未部署，也未修改任何线上资源
+
+---
+
+## 2026-12-05 · 第 15 次更新（一人跨境独立站范围裁剪）
+
+### 原因
+最新定位明确为“一人公司 / 个人独立站 + 少量精选 SKU + X 社媒引流 + 海外多国买家”。Medusa 全模块对照不再等于开发范围，优先级转向游客转化、跨国履约、可靠通知和轻量税务合规。
+
+### 内容
+- `todolist.md` 增加产品定位与范围口径；第一、二节保留初始 Medusa 对照快照，当前执行以第三、四节为准
+- Admin RBAC 冻结为现有单管理员模式；Inventory 冻结为单仓 stock + reservation；Pricing 冻结为基础价 + 多币种展示，默认允许统一 USD 结算
+- 新的核心顺序为 P4 Guest Checkout（选规格 → 海外地址 → 支付，≤3 步）→ P5 国家/洲运费模板与满额包邮 → P6 真实邮件投递闭环 → P7 轻量国家税率/含税设置与关税提示
+- Customer Portal 调整为可选增强；复杂 Promotion Engine 暂缓；Stripe 自动多币种结算与 Stripe Tax / Paddle 仅保留为可选集成
+
+### 结果
+- 下一项任务明确为 P4 Guest Checkout 的真实链路验收与补漏；P3 API Keys 的交付状态不变
+- 本次仅更新范围与计划文档，没有代码行为变更，未重新运行 `npm run verify`
+
+---
+
+## 2026-12-05 · 第 14 次更新（P3 API Keys / Service Access）
+
+### 原因
+P3 需要给外部服务一个受控的商品读取入口，同时验证调优后的本地 Agent 能否承担真实仓库中的窄范围任务。本次只落地管理员创建/列表/撤销、签名服务认证与只读商品 API，不扩展到 publishable key、scope、自动轮换、商品写 API 或出站 Webhook。
+
+### 内容
+- 新增迁移 `0043_api_keys.sql`：`api_keys` 保存名称、前缀、AES-256-GCM 密文、撤销与最近使用时间；`api_key_nonces` 以 `(key_id, nonce)` 复合主键防重放，并按过期时间清理
+- 新增 `src/features/apiKeys/`：受限 D1 CRUD、密钥生成、HMAC-SHA256 canonical request、±300 秒时间窗、D1 原子 nonce 认领与 1 MiB body 上限；secret 只作为 HMAC key，不在请求中传输，KEK 缺失或解密失败均 fail closed
+- 新增 `POST /api/admin/api-keys` 与 `/admin/api-keys`：管理员创建、列表、撤销；完整 secret 仅在创建响应中展示一次，列表不返回密文，管理接口沿用现有 admin gate 与同源表单校验
+- 新增只读 `GET /api/service/products`，复用公开目录序列化但强制 `private, no-store`，不开放 CORS；middleware 独立保护 `/api/service/*`，现有公开 `/api/products`、admin 登录和支付 Webhook 不变
+- 新增 16 个 HMAC 单测与真实 Miniflare/D1 集成测试，覆盖固定向量、参数/body 篡改、错误 KEK、重放、并发 nonce、body 超限和撤销；修正 menus 集成测试的 CRLF 行注释拆分
+
+### 结果
+- HMAC 单测 16/16、`astro check` 0 errors；API Keys D1 集成测试通过
+- `npm run verify` 尚不能判定全绿：971/971 单测、类型检查、构建及 P3 前序集成均通过；后续被既有工具链/基线阻塞——默认 `bash` 指向无发行版的 WSL，D1 长脚本仍有 R2 fixture 与 i18n 旧路由断言，`scaffold:check` 引用缺失的 `create-minshop`，MCP 直接类型检查缺 `node` 类型。未把这些无关改造混入 P3
+- 隔离 preview：创建 201、签名读取 200，匿名/重放/撤销后请求均 401，撤销 204，公开 `/api/products` 仍匿名 200；30 个播种商品正常返回
+- 管理 UI 已通过真实浏览器创建、一次性展示、刷新列表与撤销流程，并截图核验；完整 secret 离开创建状态后不再出现
+- 本地 Agent 实测：Hermes 两次窄任务分别约 30.749 秒与 43.715 秒，文件范围正确，CRUD 的一个类型错误被独立检查捕获并修复；OpenClaw 两次真实长规格任务分别约 53.702 秒与 46.283 秒，产出均不可用，HMAC 与测试由云端重写。调优解决上下文膨胀，不等于可以跳过独立验收
+- 未提交、未部署、未操作远程 D1；线上仍需应用 0043、确认 `SECRETS_KEK` 后验收
+
+---
+
 ## 2026-12-04 · 第 13 次更新（P2 多币种展示，Medusa 语义）
 
 ### 原因

@@ -162,7 +162,8 @@ describe('loadProductDetail public-ID policy', () => {
     expect(loaded.model.categories[0].href).toBe('/fr/categories/apparel');
     expect(loaded.model.related[0].href).toBe('/fr/products/related-tee');
     expect(loaded.model.backHref).toBe('/fr');
-    expect(loaded.purchase.expressAction).toBe('/fr/express');
+    expect(loaded.purchase.expressAction).toBe('/api/checkout');
+    expect(loaded.purchase.expressMethod).toBe('POST');
     expect(loaded.purchase.cartAction).toBe('/api/cart');
   });
 

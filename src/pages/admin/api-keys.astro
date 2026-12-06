@@ -1,0 +1,146 @@
+---
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { listApiKeys } from '../../features/apiKeys/db.ts';
+import { MAX_API_KEY_NAME } from '../../features/apiKeys/keys.ts';
+
+const keys = await listApiKeys(env.DB);
+const canCreate = Boolean(env.SECRETS_KEK);
+const saved = Astro.url.searchParams.get('saved');
+---
+
+<AdminLayout title="API Keys" active="apiKeys">
+  <div class="mb-8">
+    <h1 class="font-serif text-3xl tracking-tight">API Keys</h1>
+    <p class="mt-2 text-sm text-gray-500">
+      Create service credentials for signed, read-only catalog requests.
+    </p>
+  </div>
+
+  {saved && (
+    <p class="mb-6 rounded-md border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
+      API key revoked.
+    </p>
+  )}
+
+  <section class="mb-10 rounded-lg border border-line bg-white/60 p-5">
+    <h2 class="mb-4 font-serif text-xl tracking-tight">Create a service key</h2>
+    {!canCreate && (
+      <p class="mb-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+        Set the <code>SECRETS_KEK</code> Worker secret before creating API keys.
+      </p>
+    )}
+    <form data-create-api-key class="flex flex-wrap items-end gap-3">
+      <input type="hidden" name="_action" value="create" />
+      <label class="text-xs uppercase tracking-wider text-gray-500">
+        Name
+        <input
+          type="text"
+          name="name"
+          required
+          maxlength={MAX_API_KEY_NAME}
+          placeholder="Inventory sync"
+          class="mt-1 block w-72 rounded-md border border-line bg-white px-3 py-2 text-sm normal-case tracking-normal text-gray-900"
+        />
+      </label>
+      <button
+        type="submit"
+        disabled={!canCreate}
+        class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        Create key
+      </button>
+    </form>
+    <p data-create-error role="alert" class="mt-3 hidden text-sm text-red-700"></p>
+
+    <div data-created-key hidden class="mt-5 rounded-md border border-green-300 bg-green-50 p-4">
+      <h3 class="font-medium text-green-900">Copy this secret now</h3>
+      <p class="mt-1 text-sm text-green-800">It will not be shown again after leaving this page.</p>
+      <code data-created-secret class="mt-3 block overflow-x-auto rounded bg-white p-3 text-sm text-gray-900"></code>
+      <a href="/admin/api-keys" class="mt-3 inline-block text-sm font-medium text-green-900 underline">
+        Done
+      </a>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="mb-4 font-serif text-xl tracking-tight">Service keys</h2>
+    {keys.length === 0 ? (
+      <p class="text-sm text-gray-500">No API keys have been created.</p>
+    ) : (
+      <div class="overflow-x-auto rounded-lg border border-line bg-white/60">
+        <table class="w-full text-left text-sm">
+          <thead class="border-b border-line text-xs uppercase tracking-wider text-gray-500">
+            <tr>
+              <th class="px-4 py-3">Name</th>
+              <th class="px-4 py-3">Prefix</th>
+              <th class="px-4 py-3">Created</th>
+              <th class="px-4 py-3">Last used</th>
+              <th class="px-4 py-3">Status</th>
+              <th class="px-4 py-3"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-line">
+            {keys.map((key) => (
+              <tr>
+                <td class="px-4 py-3 font-medium">{key.name}</td>
+                <td class="px-4 py-3"><code>{key.prefix}…</code></td>
+                <td class="px-4 py-3 text-gray-500">{key.created_at}</td>
+                <td class="px-4 py-3 text-gray-500">{key.last_used_at ?? 'Never'}</td>
+                <td class="px-4 py-3 text-gray-500">{key.revoked_at ? 'Revoked' : 'Active'}</td>
+                <td class="px-4 py-3 text-right">
+                  {!key.revoked_at && (
+                    <form method="POST" action="/api/admin/api-keys">
+                      <input type="hidden" name="_action" value="revoke" />
+                      <input type="hidden" name="id" value={key.id} />
+                      <button type="submit" class="text-xs font-medium uppercase tracking-wider text-red-700 hover:text-red-900">
+                        Revoke
+                      </button>
+                    </form>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+</AdminLayout>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>('[data-create-api-key]');
+  const errorBox = document.querySelector<HTMLElement>('[data-create-error]');
+  const createdBox = document.querySelector<HTMLElement>('[data-created-key]');
+  const secretText = document.querySelector<HTMLElement>('[data-created-secret]');
+  const submit = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!submit || !errorBox || !createdBox || !secretText) return;
+    submit.disabled = true;
+    errorBox.hidden = true;
+    createdBox.hidden = true;
+    try {
+      const response = await fetch('/api/admin/api-keys', {
+        method: 'POST',
+        body: new FormData(form),
+        headers: { accept: 'application/json' },
+      });
+      const payload = (await response.json()) as { secret?: unknown; error?: unknown };
+      if (!response.ok) {
+        const message = typeof payload.error === 'string' ? payload.error : 'Could not create the API key.';
+        throw new Error(message);
+      }
+      if (typeof payload.secret !== 'string') throw new Error('The server returned an invalid API key response.');
+      secretText.textContent = payload.secret;
+      createdBox.hidden = false;
+      form.reset();
+    } catch (error) {
+      errorBox.textContent = error instanceof Error ? error.message : 'Could not create the API key.';
+      errorBox.hidden = false;
+    } finally {
+      submit.disabled = false;
+    }
+  });
+</script>

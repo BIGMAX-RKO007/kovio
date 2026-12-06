@@ -203,6 +203,24 @@ let stage: 'address' | 'shipping' = 'address';
 let options: { label: string; amountCents: number; pickup?: boolean }[] = [];
 const errors: string[] = [];
 
+// Put the rate choice on the address page, so the normal in-app flow is exactly
+// address + rate → payment. Every option is scoped to its quoted country; the
+// small script below enables only the selected destination. Without JS, the
+// initial destination still works and any changed destination falls back to the
+// existing server-validated rate page rather than charging a mismatched rate.
+const addressRates = destinationChoices.flatMap(({ code }) =>
+  quoteShipping(effectiveShipping, {
+    subtotalCents,
+    country: code,
+    itemWeightGrams: shipment.itemWeightGrams,
+    missingWeight: shipment.missingWeight,
+  }).options.map((option, index) => ({
+    ...option,
+    country: code,
+    selected: code === addr.country && index === 0,
+  })),
+);
+
 // Demo submits itself: the sample address on the first GET, no typing.
 const submitted = isPost || rail === 'demo';
 if (submitted) {
@@ -449,7 +467,7 @@ const hasErrors = errors.length > 0;
           </button>
         </form>
       ) : (
-        <form method="POST" action={Astro.url.pathname} class="space-y-3">
+        <form method="POST" action={Astro.url.pathname} class="space-y-3" data-address-checkout>
           <input type="hidden" name="method" value={rail} />
           <input type="hidden" name="product_id" value={carry} />
           {carryVariantId && <input type="hidden" name="variant_id" value={carryVariantId} />}
@@ -511,6 +529,30 @@ const hasErrors = errors.length > 0;
               </select>
             </label>
           </div>
+          <label class="block text-sm">
+            <span class="mb-1 block font-medium">{t('store.checkout.shipping')}</span>
+            <select
+              name="shipping_label"
+              required
+              class="w-full rounded-md border border-line bg-surface px-3 py-2"
+              data-shipping-rates
+            >
+              {addressRates.map((rate) => (
+                <option
+                  value={rate.label}
+                  data-country={rate.country}
+                  disabled={rate.country !== addr.country}
+                  hidden={rate.country !== addr.country}
+                  selected={rate.selected}
+                >
+                  {rate.label} · {rate.amountCents === 0
+                    ? t('store.checkout.free')
+                    : formatPrice(rate.amountCents, currency)} · {t('store.cart.total')}{' '}
+                  {formatPrice(subtotalCents + rate.amountCents, currency)}
+                </option>
+              ))}
+            </select>
+          </label>
           {
             knownCountries.length > 0 && (
               <p class="text-xs text-faint">
@@ -521,10 +563,31 @@ const hasErrors = errors.length > 0;
           <button
             type="submit"
             class="w-full rounded-md bg-brand px-4 py-2.5 font-medium text-on-brand hover:bg-brand-hover"
-          >{t('store.checkout.continue_shipping')}
+          >{RAIL_LABEL[rail]} →
           </button>
         </form>
       )
     }
   </div>
+  <script>
+    const addressForm = document.querySelector('[data-address-checkout]');
+    if (addressForm) {
+      const country = addressForm.querySelector('select[name="country"]');
+      const rates = addressForm.querySelector('select[name="shipping_label"]');
+      if (country instanceof HTMLSelectElement && rates instanceof HTMLSelectElement) {
+        country.addEventListener('change', () => {
+          let first: HTMLOptionElement | null = null;
+          for (const option of Array.from(rates.options)) {
+            const matches = option.dataset.country === country.value;
+            option.disabled = !matches;
+            option.hidden = !matches;
+            option.selected = false;
+            if (matches && !first) first = option;
+          }
+          if (first) first.selected = true;
+          rates.disabled = !first;
+        });
+      }
+    }
+  </script>
 </Layout>

@@ -35,6 +35,8 @@ export function isPrivatePath(pathname: string): boolean {
     pathname.startsWith('/api/admin/') ||
     pathname === '/api/internal' ||
     pathname.startsWith('/api/internal/') ||
+    pathname === '/api/service' ||
+    pathname.startsWith('/api/service/') ||
     pathname === '/account' ||
     pathname.startsWith('/account/') ||
     pathname === '/order' ||

@@ -4,6 +4,7 @@ import { env } from 'cloudflare:workers';
 import { verifyAccessJwt } from './features/auth/access';
 import { accessGateDecision } from './features/auth/accessGate';
 import { verifySession } from './features/auth/session';
+import { authenticateServiceRequest, isServiceApiPath } from './features/apiKeys/serviceAuth.ts';
 import { adminCredential } from './features/auth/admin';
 import {
   getStoreSettings,
@@ -187,6 +188,11 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
         }),
       );
     }
+  }
+
+  if (isServiceApiPath(context.url.pathname)) {
+    const authFailure = await authenticateServiceRequest(env.DB, context.request, env.SECRETS_KEK);
+    return authFailure ?? next();
   }
 
   if (!isProtected(context.url.pathname)) return next();

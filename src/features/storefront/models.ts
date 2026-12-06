@@ -202,6 +202,8 @@ export interface ProductPurchaseModel {
   productId: string;
   cartAction: string;
   expressAction: string;
+  /** POST goes straight to the default in-app rail; GET keeps Stripe's country picker. */
+  expressMethod: 'GET' | 'POST';
   hasOptions: boolean;
   soldOut: boolean;
   showAddToCart: boolean;

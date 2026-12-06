@@ -1,6 +1,8 @@
 # todo.md — Kovio vs Medusa 功能差距清单
 
 > 生成日期 2026-12-03。基线：Medusa 24 Commerce Modules（Headless Commerce Platform，Express.js + Postgres + Redis）。
+> 最新产品定位（2026-12-05）：一人公司 / 个人独立站 + 少量精选 SKU + X（Twitter）社媒引流 + 面向海外多国买家。优先购物流转、跨国履约与通知，不再以 Medusa 全模块覆盖率为目标。
+> 第一、二节保留 2026-12-03 的初始 Medusa 差距快照；当前裁剪范围、交付状态与执行顺序以第三、四节为准。
 > Kovio 架构约束：Cloudflare Workers + D1 SQLite + KV（无长驻进程、无 Redis、无 PostgreSQL JSONB）。
 
 ---
@@ -64,6 +66,10 @@
 | Caching Module | Workers 自带 caches.default + KV 本身就是分布式缓存 |
 | Plugin 系统 | Kovio 不是插件化架构，是单一 repo |
 | Fulfillment Provider（ShipStation/Sendle 等） | SaaS API 集成，等真正需要时再接 |
+| Admin RBAC（多管理员） | 当前只有一名运营者；沿用现有单管理员密码 / Cloudflare Access，不做 admins 表和角色权限矩阵 |
+| Inventory（多级 / 多仓） | 单仓 `products.stock` + 原子 reservation 已满足当前范围，不做 Stock Location、库存转移与多仓库存池 |
+| Pricing（PriceSet / Tier / Customer-specific） | 只做基础价 + 多币种展示；默认可统一 USD 结算，复杂定价引擎不做，Stripe 自动多币种结算仅作可选增强 |
+| Sales Channel（多站点） | 不做多站点与多渠道商品分发；只保留第四节的国家/洲配送、运费模板与满额包邮能力 |
 
 ---
 
@@ -72,16 +78,17 @@
 | 优先级 | 模块 | 难度 | 工期 | 理由 | 状态 |
 |---|---|---|---|---|---|
 | **P0** | **i18n / 多语言** | 🟢 | 5~7 天 | 用户明确点名，国际化是跨境电商基础，路由层改造 | ✅ 已完成（2026-12-04） |
-| **P1** | Customer Portal | 🟠 | 7~10 天 | 已有 accounts 开关 + KV session + password hash 全部可复用 | 🟡 功能代码已完成（2026-12-04）：登录/订单历史/地址簿；线上待开启 Accounts 并配置邮箱后验收 |
-| **P2** | Multi-currency / Exchange | 🟠 | 3~5 天 | build-time currency 可扩展 + 新表 + cron 拉汇率 | 🟡 展示与汇率刷新已完成（2026-12-04）：5 币种、显式价格优先、汇率兜底；按所选币种结账尚未实现 |
-| **P3** | API Keys | 🟢 | 3 天 | 简单表 + 中间件 | ⬜ 未开始 |
-| **P4** | Admin RBAC | 🟠 | 5 天 | admins 表 + 角色枚举 + middleware | ⬜ 未开始 |
-| P5 | Promotion Engine | 🟠 | 5~7 天 | promotion_rules 表 + 规则引擎 | ⬜ 未开始 |
-| P6 | Tax Module | 🟠 | 3~5 天 | Stripe Tax 绑定 + lookup 接口 | ⬜ 未开始 |
-| P7 | Notification / Email | 🔴 | 7~10 天 | MailChannels 集成 + 模板系统 | ⬜ 未开始 |
-| P8 | Inventory（多级） | 🔴 | 2~3 周 | 新表 + 原子性 reservation 重构 checkout | ⬜ 未开始 |
-| P9 | Pricing Module | 🔴 | 2~3 周 | PriceSet + 规则匹配 + 缓存 | ⬜ 未开始 |
-| P10 | Sales Channel / Region | 🔴 | 3~4 周 | 架构级重构，最后再做 | ⬜ 未开始 |
+| **P1** | Customer Portal（可选增强） | 🟠 | 7~10 天 | 账号能力只用于历史订单与地址复用；Guest Checkout 优先，注册不作为购买前提 | 🟡 功能代码已完成（2026-12-04）：登录/订单历史/地址簿；线上开启 Accounts 与邮箱验收为可选增强 |
+| **P2** | Multi-currency / Exchange | 🟠 | 3~5 天 | 基础价 + 当地币参考价；允许统一 USD 结算，Stripe 自动多币种结算为可选增强 | 🟡 展示与汇率刷新已完成（2026-12-04）：5 币种、显式价格优先、汇率兜底；按最新范围，按所选币种结账不再是必做项 |
+| **P3** | API Keys | 🟢 | 3 天 | 简单表 + 中间件 | 🟡 功能代码已完成（2026-12-05）：创建/列表/撤销、HMAC 时间窗与 D1 防重放、只读商品服务 API；待线上迁移与验收 |
+| **P4** | **Guest Checkout（核心）** | 🟢 | — | 游客免注册，按“选规格 → 填海外收货地址 → 调起支付”验收，整条链路不超过 3 步 | 🟡 代码已完成并本地验收（2026-12-06）：站内轨道默认直达地址页并内嵌运费选择，2 步调起支付（Stripe 轨道保持 3 步）；浏览器以模拟 OpenNode 跑通游客链路（Large + CA Express，总价 $43）；未提交、未部署 |
+| **P5** | **Sales Channel / Region（核心极简版）** | 🟠 | — | 日本、美国、欧洲、东南亚等国家/洲可有不同运费；支持配送区、运费模板与满额包邮，不做多站点/多仓 | 🟡 有 shipping zones / labels 基础；国家/洲模板、满额包邮及结账匹配待验收 |
+| **P6** | **Notification / Email（核心刚需）** | 🟠 | — | 订单、支付、发货、退款与数字下载通知必须可靠；需要真实 ESP 投递、模板与失败重试闭环 | 🟡 有订单通知 / outbox 基础；真实投递配置与端到端验收待做 |
+| **P7** | **Tax Module（核心轻量版）** | 🟢 | — | 按国家配置固定税率与是否含税；商品页可明确标注 “Prices exclude import duties/taxes”；数字商品可选 Stripe Tax / Paddle 外包合规 | ⬜ 核心待做；不自建复杂全球税法引擎 |
+| **P8** | Inventory（单仓） | 🟢 | 已覆盖 | 单仓基础库存 + checkout reservation 即可 | ✅ 当前范围已满足；多级库存、多仓与库存转移不做 |
+| **P9** | Pricing（基础） | 🟢 | 已覆盖 | 基础价 + P2 多币种展示；统一 USD 结算可先满足跨境销售 | ✅ 当前范围已覆盖；PriceSet、Tier 与客户专属价不做 |
+| **P10** | Admin RBAC（单管理员） | 🟢 | 已覆盖 | 一人店只需要单管理员入口 | ✅ 沿用现有密码 / Cloudflare Access；多管理员与角色矩阵不做 |
+| 暂停 | Promotion Engine | 🟠 | — | 保留现有单一 promo code，暂不支持满减、买赠、品类限定等规则组合 | ⬜ 暂缓，不进入近期排期 |
 
 ---
 

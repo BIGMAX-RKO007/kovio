@@ -217,6 +217,10 @@ export async function loadProductDetail(
 
   const offered = options.settings ? enabledMethods(options.settings) : [];
   const canCheckout = offered.length > 0;
+  const defaultMethod = offered[0];
+  // Stripe needs its destination pre-selector before the hosted page collects the
+  // full address. The other rails can go straight to their one address/rate page.
+  const directCheckout = defaultMethod !== 'stripe';
   const cartEnabled = options.settings?.cartEnabled ?? true;
   const buyNowEnabled = options.settings?.buyNowEnabled ?? true;
 
@@ -309,7 +313,10 @@ export async function loadProductDetail(
     purchase: {
       productId: requirePublicId(product.public_id, product.id, 'product'),
       cartAction: '/api/cart',
-      expressAction: localizedPath(options.locale, '/express'),
+      expressAction: directCheckout
+        ? '/api/checkout'
+        : localizedPath(options.locale, '/express'),
+      expressMethod: directCheckout ? 'POST' : 'GET',
       hasOptions: hasVariants || extras.length > 0,
       soldOut,
       showAddToCart: cartEnabled,
