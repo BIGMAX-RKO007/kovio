@@ -5,6 +5,24 @@
 
 ---
 
+## 2026-12-06 · 第 18 次更新（提交、远程迁移与部署上线）
+
+### 原因
+P3 API Keys、P4 两步游客结账与验证门禁清理已在本地完成并通过验收，按要求提交推送、配置远程 D1 并部署上线。
+
+### 内容
+- Git：提交 `ebc0b76`（24 个文件：P3 全套 + P4 + 门禁清理 + 文档）并推送到 `origin/feat/i18n-seven-locale`
+- 远程 D1：应用迁移 `0043_api_keys.sql`，`api_keys` / `api_key_nonces` 已建；复核无待处理迁移（部署脚本内的迁移步骤为 no-op）
+- 部署：`npm run deploy` 上线 Worker `kovioshop`，版本 `6ba95e04-c18d-40cc-bbc7-dc1a0bf8f090`，地址 https://kovioshop.fanxiao.workers.dev
+
+### 结果
+- 提交前门禁：全量单测 972/972、`astro check` 0 errors，部署构建成功；首次构建因本地 preview 服务锁定 `dist` 报 EBUSY，停服务后重试成功，代码无问题
+- 线上冒烟：首页 200（302 → `/ja`）；`/api/checkout` 返回 `available_methods=["demo"]`；未授权 `GET /api/service/products` 返回 401，P3 中间件已生效
+- 待办提示：生产环境目前只有 demo 轨道可用。真实收款（Stripe / OpenNode / Lightning）需要在 Admin Settings 配置对应密钥并在设置中设为默认轨道后，结账接口才会返回真实轨道；本地验收用的测试规格、运费与模拟支付设置只存在于本地 D1，未带入线上
+- 下一项为 P5 国家/洲运费与满额包邮
+
+---
+
 ## 2026-12-06 · 第 17 次更新（P4 Guest Checkout：站内轨道 3 步压到 2 步）
 
 ### 原因
