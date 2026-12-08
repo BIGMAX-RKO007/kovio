@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { ShippingConfig } from './calculator';
 import { formatWeightValue } from './weight';
+import { REGION_OPTIONS } from './regions.ts';
 import {
   SHIPPING_SCHEMA_VERSION,
   documentToForm,
@@ -425,6 +426,10 @@ class TestForm {
   getAll(name: string) {
     return this.data.get(name) ?? [];
   }
+  setAll(name: string, values: string[]) {
+    for (const v of values) this.set(name, v);
+    return this;
+  }
 }
 
 describe('parseShippingForm', () => {
@@ -514,6 +519,103 @@ describe('parseShippingForm', () => {
       .set('zone[z_a][rate][r_1][band][b_1][amount]', '5');
     const { errors } = parseShippingForm(bad, { currency: 'usd', unit: 'g' });
     expect(errors.some((e) => e.field === 'upTo')).toBe(true);
+  });
+
+  it('expands a region shortcut into its ISO country codes before saving', () => {
+    const form = new TestForm()
+      .set('enabled', '1')
+      .set('revision', '1')
+      .set('zone_order', 'z_a')
+      .set('zone[z_a][name]', 'Europe')
+      .set('zone[z_a][countries][]', 'Europe')
+      .set('zone[z_a][rate_order]', 'r_1')
+      .set('zone[z_a][rate][r_1][label]', 'Standard')
+      .set('zone[z_a][rate][r_1][mode]', 'flat')
+      .set('zone[z_a][rate][r_1][amount]', '5');
+    const { document, model, errors } = parseShippingForm(form, { currency: 'usd', unit: 'g' });
+    expect(errors).toEqual([]);
+    // The stored document carries ISO codes only — no region token survives.
+    expect(document.zones[0]!.countries).toContain('DE');
+    expect(document.zones[0]!.countries).not.toContain('Europe');
+    expect(model.zones[0]!.countries).toContain('DE');
+  });
+
+  it('dedupes a region plus an explicitly selected country', () => {
+    const form = new TestForm()
+      .set('enabled', '1')
+      .set('revision', '1')
+      .set('zone_order', 'z_a')
+      .set('zone[z_a][name]', 'Europe')
+      .set('zone[z_a][countries][]', 'Europe')
+      .set('zone[z_a][countries][]', 'FR')
+      .set('zone[z_a][rate_order]', 'r_1')
+      .set('zone[z_a][rate][r_1][label]', 'Standard')
+      .set('zone[z_a][rate][r_1][mode]', 'flat')
+      .set('zone[z_a][rate][r_1][amount]', '5');
+    const { document, errors } = parseShippingForm(form, { currency: 'usd', unit: 'g' });
+    expect(errors).toEqual([]);
+    // Region expansion followed by the explicit country yields a single deduped set.
+    expect(document.zones[0]!.countries).toHaveLength(
+      REGION_OPTIONS.find((r) => r.token === 'Europe')!.codes.length,
+    );
+    expect(new Set(document.zones[0]!.countries).size).toBe(document.zones[0]!.countries.length);
+  });
+
+  it('rejects a catch-all mixed with a region shortcut', () => {
+    const form = new TestForm()
+      .set('enabled', '1')
+      .set('revision', '1')
+      .set('zone_order', 'z_a')
+      .set('zone[z_a][name]', 'World')
+      .set('zone[z_a][countries][]', '*')
+      .set('zone[z_a][countries][]', 'Europe')
+      .set('zone[z_a][rate_order]', 'r_1')
+      .set('zone[z_a][rate][r_1][label]', 'Standard')
+      .set('zone[z_a][rate][r_1][mode]', 'flat')
+      .set('zone[z_a][rate][r_1][amount]', '5');
+    const { errors } = parseShippingForm(form, { currency: 'usd', unit: 'g' });
+    expect(errors).toContainEqual(
+      expect.objectContaining({ field: 'countries', message: 'Rest of world cannot be combined with specific countries.' }),
+    );
+  });
+
+  it('reports an over-cap destination list instead of truncating it', () => {
+    const form = new TestForm()
+      .set('enabled', '1')
+      .set('revision', '1')
+      .set('zone_order', 'z_a')
+      .set('zone[z_a][name]', 'Wide')
+      .setAll('zone[z_a][countries][]', Array.from({ length: 101 }, () => 'US'))
+      .set('zone[z_a][rate_order]', 'r_1')
+      .set('zone[z_a][rate][r_1][label]', 'Standard')
+      .set('zone[z_a][rate][r_1][mode]', 'flat')
+      .set('zone[z_a][rate][r_1][amount]', '5');
+    const { document, errors } = parseShippingForm(form, { currency: 'usd', unit: 'g' });
+    expect(errors.some((e) => e.field === 'countries' && /At most 100 countries per zone/.test(e.message))).toBe(
+      true,
+    );
+    // The save path only runs when errors are empty, so the over-cap selection
+    // must never reach the persisted document.
+    expect(document.zones[0]!.countries.length).toBeLessThanOrEqual(100);
+  });
+
+  it('passes unknown destination tokens through for validation to reject', () => {
+    const form = new TestForm()
+      .set('enabled', '1')
+      .set('revision', '1')
+      .set('zone_order', 'z_a')
+      .set('zone[z_a][name]', 'Mystery')
+      .set('zone[z_a][countries][]', 'NotACountry')
+      .set('zone[z_a][rate_order]', 'r_1')
+      .set('zone[z_a][rate][r_1][label]', 'Standard')
+      .set('zone[z_a][rate][r_1][mode]', 'flat')
+      .set('zone[z_a][rate][r_1][amount]', '5');
+    const { document, errors } = parseShippingForm(form, { currency: 'usd', unit: 'g' });
+    expect(errors).toContainEqual(
+      expect.objectContaining({ field: 'countries', message: 'NOTACOUNTRY is not a country code.' }),
+    );
+    // Unknown tokens surface verbatim in the model so the merchant sees what was sent.
+    expect(document.zones[0]!.countries).toEqual(['NOTACOUNTRY']);
   });
 });
 

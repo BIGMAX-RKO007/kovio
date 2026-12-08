@@ -5,6 +5,43 @@
 
 ---
 
+## 2026-12-07 · 第 20 次更新（P5 阶段 A–C：洲级运费模板与包邮回归/接入）
+
+### 原因
+P5 实施方案进入阶段 A–C：`regions.ts` 洲级快捷目的地纯函数、`parseShippingForm` 洲级展开、`Admin` 洲级接入与回归测试补齐。
+
+### 内容
+- 新增 `src/features/shipping/regions.ts`：7 个洲级快捷选项（Asia / Europe / Africa / North America / South America / Oceania / Southeast Asia）+ `isRegionToken` / `expandDestinationTokens`；Asia 包含东南亚子集代码
+- `src/features/shipping/settings.ts`：`parseShippingForm` 在校验前展开洲级 token；超量目的地（>100）报错而非静默截断
+- `src/pages/admin/shipping.astro`：目的地多选分组渲染洲级选项 + 简短说明；无 JS 流程保持原生多选提交
+- 测试：`regions.test.ts` 5 项；`settings.test.ts` 新增 5 项（洲级展开、region+单国去重、catch-all 混选拒绝、超量报错、未知 token 拒绝）
+
+### 结果
+- 全量单测 982/982（88 files）通过；`astro check` 0 errors；生产构建通过；`check-built-css` 通过；shipping D1 集成、Stripe 国家检查通过
+- 全量 `npm run verify` 实际执行到收尾：bash 类步骤（`test/integration/d1-integration.sh`、`npm run mcp:check`）在当前 Windows/WSL 环境失败（既有载具阻塞），未触碰任何代码；单项 node 脚本门禁全部通过
+- 阶段 A（回归基线）与阶段 B/C（洲级映射 + Admin 接入）完成；阶段 D（结账 / Stripe 缺口核查）与阶段 E（浏览器验收）待推进
+- 保存后仍只含 ISO 代码；洲级 token 不会进入 D1 文档
+- 本轮代码未提交、未部署、未操作远程 D1；本地测试数据只存在于本地 D1 状态
+
+---
+
+## 2026-12-07 · 第 19 次更新（P5 完整实施方案归档）
+
+### 原因
+P5 国家/洲运费模板、配送区匹配与满额包邮方案已获批准，需要将方案固化为项目文档，作为后续阶段 A–E 实施与验收的共同基线。
+
+### 内容
+- 新增 `p5-plan.md`：记录现状审计、目标与非目标、业务规则、洲级快捷目的地展开方案、旧配置兼容、安全约束、五阶段实施步骤、完整验收矩阵、质量门禁、风险控制和完成定义
+- 明确复用现有“配送区即运费模板”模型；地区仅在 Admin 表单层展开为 ISO 国家代码，不新增 D1 表、不升级 schema、不操作远程 D1
+- 满额包邮口径固定为按折前订单商品小计判断，不含运费 / 税费，不因 Stripe 优惠码反算
+- `todolist.md` 的 P5 状态同步为方案已批准、待按阶段实施
+
+### 结果
+- P5 已有可长期查阅和逐项勾验的实施基线
+- 本次仅变更文档，没有代码行为变更，未重新运行测试；未提交、未部署、未操作远程 D1
+
+---
+
 ## 2026-12-06 · 第 18 次更新（提交、远程迁移与部署上线）
 
 ### 原因

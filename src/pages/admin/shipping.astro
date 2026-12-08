@@ -6,6 +6,7 @@ import { zonesRequireWeight, type ShippingConfig } from '../../features/shipping
 import { countProductsMissingWeight, sampleProductsMissingWeight } from '../../features/shipping/sellability';
 import { formatWeightValue, type WeightUnit } from '../../features/shipping/weight';
 import { countryOptions } from '../../features/shipping/countries';
+import { REGION_OPTIONS } from '../../features/shipping/regions';
 import {
   SHIPPING_LIMITS,
   documentToForm,
@@ -336,10 +337,19 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
               class="mt-1 w-full rounded border border-line px-2 py-1 text-sm"
             >
               <option value="*" selected={zone.countries.includes('*')}>Rest of world</option>
+              <optgroup label="Regions">
+                {REGION_OPTIONS.map((region) => (
+                  <option value={region.token}>{region.label}</option>
+                ))}
+              </optgroup>
               {countries.map((c) => (
                 <option value={c.code} selected={zone.countries.includes(c.code)}>{c.name}</option>
               ))}
             </select>
+            <span class="mt-1 block text-xs text-gray-500">
+              Pick a region to select its countries at once, or choose individual countries.
+              Saved destinations are stored as ISO codes and regions are applied on save.
+            </span>
             {/* Legacy codes that are not real countries would vanish from a select,
                 hiding the very value the merchant has to fix — keep them visible. */}
             {zone.countries.filter((c) => c !== '*' && !countries.some((k) => k.code === c)).map((c) => (

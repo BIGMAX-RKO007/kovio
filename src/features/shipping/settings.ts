@@ -19,6 +19,7 @@ import {
   type WeightBand,
 } from './calculator.ts';
 import { CATCH_ALL, countryName, isCountryCode } from './countries.ts';
+import { expandDestinationTokens } from './regions.ts';
 import { toGrams, type WeightUnit } from './weight.ts';
 import { toMinorUnits } from '../../money.ts';
 
@@ -833,11 +834,22 @@ export function parseShippingForm(
   zoneTokens.forEach((zoneToken, zoneIndex) => {
     const prefix = `zone[${zoneToken}]`;
     const name = str(form, `${prefix}[name]`);
-    const countries = form
+    const rawCountries = form
       .getAll(`${prefix}[countries][]`)
-      .map((v) => String(v).trim().toUpperCase())
-      .filter(Boolean)
-      .slice(0, SHIPPING_LIMITS.countriesPerZone);
+      .map((v) => String(v).trim())
+      .filter(Boolean);
+    // Region tokens expand to dozens of ISO codes, so raw input is bounded before
+    // expansion; an over-cap selection is reported, never silently truncated.
+    const bounded = rawCountries.slice(0, SHIPPING_LIMITS.countriesPerZone);
+    const countries = expandDestinationTokens(bounded);
+    const overCap = rawCountries.length > SHIPPING_LIMITS.countriesPerZone;
+    if (overCap) {
+      errors.push({
+        zoneIndex,
+        field: 'countries',
+        message: `At most ${SHIPPING_LIMITS.countriesPerZone} countries per zone.`,
+      });
+    }
 
     const freeOverValue = str(form, `${prefix}[free_over]`);
     let freeOverCents: number | null = null;
