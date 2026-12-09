@@ -531,9 +531,24 @@ try {
   process.exitCode = 1;
 } finally {
   if (worker && worker.exitCode === null) {
-    worker.kill('SIGTERM');
-    await sleep(300).catch(() => {});
+    if (process.platform === 'win32') {
+      // kill() only terminates the wrangler node process on Windows; workerd is
+      // a child and keeps temp-state handles open, which made cleanup fail with
+      // ENOTEMPTY. taskkill /T takes the whole tree down.
+      spawnSync('taskkill', ['/pid', String(worker.pid), '/T', '/F'], { stdio: 'ignore' });
+    } else {
+      worker.kill('SIGTERM');
+    }
+    const deadline = Date.now() + 5_000;
+    while (worker.exitCode === null && Date.now() < deadline) {
+      await sleep(100).catch(() => {});
+    }
     if (worker.exitCode === null) worker.kill('SIGKILL');
   }
-  rmSync(stateDir, { recursive: true, force: true });
+  try {
+    rmSync(stateDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (error) {
+    // Cleanup must not turn a passing gate red; a stray temp dir is recoverable.
+    console.warn(`D1 integration: could not remove ${stateDir} (${error?.code ?? error})`);
+  }
 }
