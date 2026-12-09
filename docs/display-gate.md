@@ -311,6 +311,63 @@ STATE F3 addresses (logged in): HTTP 200 :: 住所
 STATE F4 verify-expired: HTTP 303 :: location=http://127.0.0.1:8792/ja/account/login?error=expired
 ```
 
+## D4 API 契约与页面数据附录（2026-12-09）
+
+对外契约**唯一来源**：`docs/openapi.yaml`（OpenAPI 3.1，85 条 path / 101 个 operation，含顶层 `webhooks` 3 个回调契约）。不存在第二份散文契约；本节只登记覆盖对照、事件口径摘要与页面数据附录（附录不进 OpenAPI）。
+
+Lint（已实跑）：`npx -y @redocly/cli@2 lint docs/openapi.yaml` → `validates in 69ms / Woohoo! Your API description is valid.`（exit 0）。仓库根 `redocly.yaml` 对推荐规则集中关闭三条页面路由不适配规则并逐条注明理由（`operation-4xx-response` / `operation-2xx-response` / `no-ambiguous-paths`），其余 recommended 规则全量启用。
+
+### 覆盖对照表（D1 路由 → OpenAPI path）
+
+| D1 类别 | D1 pattern | OpenAPI path | 覆盖 |
+|---|---:|---:|---:|
+| Storefront（本地化，以 `/{locale}` 建模） | 20 | 20 | 100% |
+| 根级/片段/文件（404、payment-setup、partials×2、images rest） | 5 | 5 | 100% |
+| Admin 页面（含 export.csv） | 24 | 24 | 100% |
+| 站点文件路由（robots/sitemap/llms） | 3 | 3 | 100% |
+| 静态资产（favicon×2、apple-touch×2、placeholder×2） | 6 | 6 | 100% |
+| **D1 合计** | **58** | **58** | **100%** |
+| API 面（D4 新增，非 D1 计数）：health、目录×2、service、cart、currency、checkout、webhook×2、cache-purge、admin API×17 | — | 27 | — |
+| **OpenAPI 合计** | | **85 paths / 101 operations** | |
+
+说明：本地化页面以 `/{locale}/...` 单条 path 建模（locale 为枚举参数），与 D1 的 pattern 口径一致；静态资产逐条列 path 仅为覆盖完整性，响应为图片二进制。
+
+### 事件契约摘要（细节以 OpenAPI `webhooks` 与对应 path 描述为准）
+
+| 轨道 | 端点 | 签名 | 重放/幂等 |
+|---|---|---|---|
+| Stripe | `/api/webhook/{provider=stripe}`（及默认 `/api/webhook`） | `stripe-signature` 头，`constructEventAsync` 验签 | 事件 id + `provider_session_id` 唯一 + 结算 claim：重复/乱序投递只结算一次；未付（async unpaid）不落单 |
+| Lightning | `/api/webhook/{provider=lightning}` | 无（未签名 POST 仅作提示） | 服务端向节点复查 `getIncoming` 为准；pending 已结算忽略后续通知 |
+| OpenNode | `/api/webhook/{provider=opennode}`（表单） | `hashed_order == HMAC-SHA256(api_key, id)`（小写 hex） | pending→order 单次结算，重复回调 no-op |
+
+### 页面数据附录（不进 OpenAPI；覆盖 D2 全部格子的数据面）
+
+| 页面（组） | 数据依赖 | 影响显示的字段 | 缺省值 |
+|---|---|---|---|
+| 全局 Layout/中间件 | 每请求载入 settings + 菜单（`locals.settings`），config 构建时值 | 店名、货币、语言、导航、功能开关（cart/accounts/discounts） | 设置缺失项回退 `config.ts` 默认；菜单空则不渲染 |
+| 首页 / 商品列表 / 分类 | 在售商品列表 + 分类（批量）+ 搜索后端（FTS/语义） | 商品名、价格、图、分类名、售罄标记、分页总数 | 无在售商品 → 空态文案；缺图 → placeholder |
+| 商品详情 | 商品 + 变体/附件 + 图片 + 库存；税提示由 `tax_config` 文档（页面国家口径） | 规格选项与差价、库存/售罄、重量（缺失时结账步才阻断）、图、含税/另加提示 | 无变体则单 SKU；缺重量显示为空（≠0） |
+| 搜索 | 搜索后端按 `q` 查询 | 结果数与分页（查询期在 FTS 层分页） | 无 q 显示全量列表口径 |
+| 购物车 | HttpOnly cookie 行键 → D1 商品/变体/附件现价现库存解析 | 行小计、数量上限钳制、缺货/下架行过滤 | cookie 缺失 → 空车 |
+| 结账（站内两步） | 购物车解析结果 + `shipping_config` 文档（zones/rates/免邮门槛）+ `tax_config` 文档 + 轨道可用性（设置/密钥存在性）+ GeoIP 国家 | 地址表单、按国家运费选项（含自提/免邮行）、税额行（含税不另加）、不可配送/超重/缺重量提示 | `shipping_config` 缺失→构建时配置；`tax_config` 缺失→固定税关闭（0）；GeoIP 缺失→首个配送国 |
+| 结账（纯数字） | 同上（`shippingRequired=false`） | 仅邮箱表单；固定税国家置 null → 税 0（卡轨保留 Stripe Tax 设置） | 无目的地不询地址 |
+| Express | 商品/购物车解析 + 轨道可用性 | 仅分发（303 去向），无独立画面基线 | 空车→购物车、无效商品→首页、售罄→商品页错误参数 |
+| 账户（登录/首页/地址/验证） | 客户会话 cookie（签名）、地址簿行（按邮箱） | 登录邮箱、地址列表与默认标记、过期错误提示 | Accounts 关闭→全站回首页（见 D3 夹具解锁条件：`accounts_enabled` + AUTH_SECRET + 邮件 provider 已配置） |
+| 订单页 / 状态端点 | 访客 token（guest_access 映射）→ 订单 + 行项目（图/文件键）+ 退款分量 | 总额拆解（小计/运费/折扣/税额及含税标注）、支付状态、已退款横幅、下载链接 | 无效 token/裸 public id → 404 |
+| 支付页（`/pay`） | 待付 pending（发票、过期时间、状态） | 金额/币种、BOLT11 二维码、过期终态、Demo 结算表单 | 已终结/过期 → expired 终态渲染 |
+| CMS 页 | 已发布页面行（标题/正文 Markdown/版式预设） | 渲染后正文、图片尺寸 | 草稿/未知 → 纯文本 404 + no-store |
+| 404 | 无（静态话术） | 404 页文案（本地化） | — |
+| 后台各页 | 对应域表全量/分页列表与详情行；Settings 页读全表设置；运费/税务页读配置文档+revision | 列表行字段、表单回显、校验错误、损坏文档横幅（指纹重建入口）、API Key 明文单次 | 配置文档缺失→构建时默认；损坏→fail-closed + 横幅 |
+| 订单详情（后台） | 订单 + 行 + 退款账本/分量 + 通知 outbox 状态 | 金额对账、折扣行、退款历史、通知状态（pending/sent/failed） | 无退款→0 行 |
+| 邮件模板 | 订单 + 行项目（含税模式/折扣/配送信息）+ 店铺名 + 访客链接 | 税额行（含税标注）、下载链接、订单号 | 模板固定英文（不随 locale） |
+| 站点文件 | 已发布页面 + 在售商品 slug + canonical origin | sitemap/llms 收录集、robots 指向 | 无 canonical 时用请求源 |
+
+### 承接提醒（非阻塞，D5 前置）
+
+- **D9 JS 关闭仍欠截图证据**：D3 只以原始 HTML 预检了字段齐全；`javascriptEnabled: false` 的真截图必须在 D5 补齐，否则 §7.6「关闭 JS 可完成站内结账」无据。
+- **LNbits mint 端到端未验**：经 sandbox 域名创建发票没实证；D2 只要求表单渲染（已达成），若 D5 要截「支付中」态需先补这一环（stub 本机直连端点已验）。
+- **`display:email` 名实说明**：它是 vitest 渲染用例（`test/display/email-render.test.mjs`），职责是落盘 HTML 供 D5 截基线，不是纯单测；文件头已注明。
+
 ## 安全注记（§7.8）
 
 - [ ] 夹具脚本只允许本地 / 隔离 state 目录；检测到 `--remote` 或远程 D1 配置时直接拒绝执行
@@ -322,7 +379,7 @@ STATE F4 verify-expired: HTTP 303 :: location=http://127.0.0.1:8792/ja/account/l
 - [x] **D1 路由清单**：从 `src/pages` 导出路由 + 预期状态码，写入本文（2026-12-09：52 pattern，关键页 8，见 D1 节）
 - [x] **D2 状态矩阵**：页面 × 状态 × 视口 × 语言格子，标注必测/抽查，先给预计截图数（2026-12-09 完成：预计 **150** 张，见 display-gate D2 节）
 - [x] **D3 数据夹具**：复现命令（SQL/seed/stub）验证可达；DB 状态型夹具注明造行 SQL（§7.4）（2026-12-09 完成：11 条实证全通，见 display-gate D3 节；B11 不可达已记录替代格）
-- [ ] **D4 API 契约（单一来源）**：对外契约作 OpenAPI 规范唯一输入；页面数据依赖独立附录（不进 OpenAPI）
+- [x] **D4 API 契约（单一来源）**：对外契约作 OpenAPI 规范唯一输入；页面数据依赖独立附录（不进 OpenAPI）（2026-12-09 完成：`docs/openapi.yaml` 85 paths，redocly lint 通过，见 D4 节）
 - [ ] **D5 截图基线**：关键页基线入库 `test/display/baseline/`，逐项检查单（§7.5）
 - [ ] **D6 修复与回归**：P0/P1 收敛（含 i18n 3 issues），重截差异页；修复单独提交
 - [ ] **D7 出口评审**：§7.6 硬条件全满足后，进入 todolist §六真实业务测试
