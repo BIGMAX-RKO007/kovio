@@ -1,6 +1,6 @@
 # P7 税务（轻量固定税率）实施方案（Kovio）
 
-> 状态：代码侧已实施并复审通过（2026-12-09）：§10 第一次审批建议 3 项 P0/P1 与 3 项 P2 已修复，Vitest 1042/1042、`astro check` 0 errors、build 通过；Stripe 沙箱实发（T08b/T08c）、远程迁移 0044 与提交部署待授权后执行。
+> 状态：已提交部署（2026-12-09，用户授权）：提交 `83b95a1` 已推送，远程迁移 0044 已应用，Worker Version `f7279075-a3e4-4a2e-901d-3bfa548117e7`，线上冒烟通过；Stripe 沙箱实发（T08b/T08c）待运营侧验收。
 > 使用分支：`feat/i18n-seven-locale`
 > 栈：Astro 7 SSR + Cloudflare Workers + D1 + KV
 > 实施方式：复用 P5 `shipping_config` 的文档型配置模式与纯函数计算器；不自建全球税法引擎。
@@ -238,7 +238,7 @@ npm run verify
 - [x] Admin 税务页无 JS 可用，校验完整（30 行 + 服务端增加 10 行）；
 - [x] 站内三条轨道按国家固定税率计税，金额一致（共用 `totalWithTax`）；
 - [x] Stripe 轨道行为矩阵代码就绪：非零固定税率用 TaxRate 且关闭 `automatic_tax` / promo；0% / 未配置 0 税；纯数字保留 Stripe Tax；缓存 test/live + key 指纹隔离；失效重建一次后阻断；沙箱实发待 T08b/T08c；
-- [x] 订单新增 `tax_rate_bps` / `tax_inclusive` 并通过迁移 `0044`（远程迁移待授权）；
+- [x] 订单新增 `tax_rate_bps` / `tax_inclusive` 并通过迁移 `0044`，远程 D1 已应用（2026-12-09）；
 - [x] 后台校验、CSV 导出、订单邮件按含税模式正确展示；
 - [x] 商品页 / 购物车 / 结账页含税提示，7 语言齐全；
 - [x] T01–T07 / T09 / T09b / T11–T16 单测与 D1 集成通过；T08 / T08b / T08c / T10 的 Stripe 沙箱实发待配置真实 key；P5/P6 无回归；
@@ -287,4 +287,4 @@ npm run verify
 - [x] `enabled=false`、数字购物车、含税 Stripe 三个回归用例同时进入 `test/integration/tax.mjs`「review regressions (§10)」组；
 - [x] 重跑 Vitest（1042/1042）/ `astro check`（0 errors）/ `build` 全绿；P2 三项（启用空规则拒绝、总额公式统一、Admin Preview 汇总）同步修复；
 - [ ] 执行 T08b / T08c 沙箱实发（需真实测试密钥与税务注册）；
-- [ ] 沙箱通过前不提交、不部署、不操作远程 D1。
+- [x] 提交、部署与远程迁移已由用户 2026-12-09 明确授权并执行（提交 `83b95a1`、远程迁移 0044 已应用、Worker Version `f7279075…`，线上冒烟通过）；沙箱 T08b/T08c 仍待运营侧。

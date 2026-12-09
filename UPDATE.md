@@ -20,6 +20,22 @@
 
 ---
 
+## 2026-12-09 · 第 29 次更新（P6/P7 提交、远程迁移 0044 与部署）
+
+### 原因
+用户明确指令执行提交、远程迁移与部署。
+
+### 内容
+- 提交 `83b95a1`（P6 通知/数字交付收口 + P7 固定税率全量，含 §10 审批修复）并推送 `feat/i18n-seven-locale`
+- 远程 D1 应用迁移 `0044_order_tax_mode.sql`，已核验 `orders` / `pending_payments` 税列齐备
+- `npm run deploy` 部署 Worker `kovioshop`，Version ID `f7279075-a3e4-4a2e-901d-3bfa548117e7`
+
+### 结果
+- 线上冒烟：`https://kovioshop.fanxiao.workers.dev/ja` 与 `/ja/products` 200，`/api/products` 200，`/admin/tax` 未登录 303 至登录页（fail-closed）
+- Stripe 沙箱实发 T08b/T08c 仍待运营侧（真实 test key + 税务注册）
+
+---
+
 ## 2026-12-09 · 第 28 次更新（P7 §10 审批建议修复）
 
 ### 原因
