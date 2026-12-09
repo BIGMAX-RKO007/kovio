@@ -414,13 +414,13 @@ const baseFeatureRows: { key: string; label: string; desc: string; on: boolean }
   {
     key: 'discounts_enabled',
     label: 'Discount codes',
-    desc: 'Show the promo-code field at checkout. Codes are created in the Stripe Dashboard.',
+    desc: 'Show the promo-code field at checkout. Codes are created in the Stripe Dashboard. A non-zero fixed tax rate on card checkout disables promo codes for that session so the tax base stays consistent.',
     on: settings.discountsEnabled ?? cfg.discounts.enabled,
   },
   {
     key: 'tax_enabled',
     label: 'Automatic tax',
-    desc: 'Charge sales tax / VAT via Stripe Tax — activate Stripe Tax in the Dashboard first.',
+    desc: 'Stripe Tax fallback for sessions with no destination (digital-only orders). Known destinations are governed by the fixed-rate document in Admin → Tax instead.',
     on: settings.taxEnabled ?? cfg.tax.enabled,
   },
   {

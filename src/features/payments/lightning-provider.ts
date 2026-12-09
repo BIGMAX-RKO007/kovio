@@ -13,6 +13,7 @@ import {
   getPendingByHash,
   pendingToPaidOrder,
 } from './lightning/pending';
+import { taxSnapshot, totalWithTax } from './tax';
 import { getConfig } from '../../config';
 import { localizedPath } from '../../i18n/url';
 import type { Locale } from '../../i18n/config';
@@ -26,6 +27,10 @@ export interface MintLightningOrderInput {
   currency: string;
   subtotalCents: number;
   shippingCents?: number;
+  /** Fixed-rate tax snapshot; inclusive tax is already part of the subtotal. */
+  taxCents?: number;
+  taxRateBps?: number | null;
+  taxInclusive?: boolean;
   shippingLabel?: string | null;
   shippingWeightGrams?: number | null;
   deliveryMethod?: 'pickup' | 'shipping' | null;
@@ -51,7 +56,8 @@ export async function mintLightningOrder(
   const cfg = getConfig();
   const ln = cfg.payments.lightning;
   const shippingCents = input.shippingCents ?? 0;
-  const totalCents = input.subtotalCents + shippingCents;
+  const tax = taxSnapshot(input);
+  const totalCents = totalWithTax(input.subtotalCents, shippingCents, tax);
 
   const fiatPerBtc = await getBtcRate(input.currency, ln.rateUrl);
   const amountSat = fiatCentsToSats(totalCents, fiatPerBtc, input.currency);
@@ -79,6 +85,9 @@ export async function mintLightningOrder(
     email: input.email ?? null,
     itemsJson: input.itemsJson ?? null,
     shippingCents,
+    taxCents: tax.taxCents,
+    taxRateBps: tax.taxRateBps,
+    taxInclusive: tax.taxInclusive,
     shippingLabel: input.shippingLabel ?? null,
     shippingWeightGrams: input.shippingWeightGrams ?? null,
     deliveryMethod: input.deliveryMethod ?? null,
@@ -124,6 +133,9 @@ export function createLightningProvider(
         accessToken: params.accessToken ?? null,
         currency,
         subtotalCents,
+        taxCents: params.selectedTax?.taxCents ?? 0,
+        taxRateBps: params.selectedTax?.taxRateBps ?? null,
+        taxInclusive: params.selectedTax?.taxInclusive === true,
         itemsJson: params.orderItemsJson ?? null,
         reservationId: params.metadata?.reservation_id ?? null,
       });

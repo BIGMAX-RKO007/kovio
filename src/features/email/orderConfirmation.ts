@@ -34,6 +34,9 @@ const thumbCell = (
   return `<td style="width:60px;padding:10px 0;border-bottom:1px solid ${PALETTE.line};"><img src="${escapeHtml(src)}" width="48" height="48" alt="" style="display:block;border-radius:4px;object-fit:cover;background:${PALETTE.paper};" /></td>`;
 };
 
+/** Inclusive tax is already part of the total — don't present it as an extra line. */
+const taxLabel = (order: Order): string => (order.tax_inclusive === 1 ? 'Tax (included)' : 'Tax');
+
 /** Shipping / discount / tax / total, in the order they appear on a receipt. */
 function totalRows(order: Order, money: (cents: number) => string): TotalRow[] {
   return [
@@ -41,7 +44,7 @@ function totalRows(order: Order, money: (cents: number) => string): TotalRow[] {
     ...(order.discount_cents > 0
       ? [{ label: 'Discount', amount: `&minus;${money(order.discount_cents)}` }]
       : []),
-    ...(order.tax_cents > 0 ? [{ label: 'Tax', amount: money(order.tax_cents) }] : []),
+    ...(order.tax_cents > 0 ? [{ label: taxLabel(order), amount: money(order.tax_cents) }] : []),
     { label: 'Total', amount: money(order.amount_total_cents), strong: true },
   ];
 }
@@ -92,7 +95,7 @@ export function orderConfirmationEmail(
     ...rows,
     ...(order.shipping_cents > 0 ? [`Shipping: ${money(order.shipping_cents)}`] : []),
     ...(order.discount_cents > 0 ? [`Discount: -${money(order.discount_cents)}`] : []),
-    ...(order.tax_cents > 0 ? [`Tax: ${money(order.tax_cents)}`] : []),
+    ...(order.tax_cents > 0 ? [`${taxLabel(order)}: ${money(order.tax_cents)}`] : []),
     `Total: ${money(order.amount_total_cents)}`,
     ...(hasDigital && orderUrl ? [``, `Your download is ready.`] : []),
     ...(orderUrl ? [``, `View your order: ${orderUrl}`] : []),
@@ -164,7 +167,7 @@ export function orderNotificationEmail(
     ...rows,
     ...(order.shipping_cents > 0 ? [`Shipping: ${money(order.shipping_cents)}`] : []),
     ...(order.discount_cents > 0 ? [`Discount: -${money(order.discount_cents)}`] : []),
-    ...(order.tax_cents > 0 ? [`Tax: ${money(order.tax_cents)}`] : []),
+    ...(order.tax_cents > 0 ? [`${taxLabel(order)}: ${money(order.tax_cents)}`] : []),
     `Total: ${money(order.amount_total_cents)}`,
     ``,
     `View in admin: ${adminUrl}`,

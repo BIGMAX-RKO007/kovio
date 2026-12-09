@@ -1,61 +1,49 @@
-# AGENTS.md — working on minshop
+# AGENTS.md — working on Kovio
 
-A guide for contributors and automated tooling making changes to minshop: a
-small, full-Cloudflare ecommerce store (Astro 7 SSR on Workers + D1 + R2 +
-Stripe / Lightning). Read this before editing. It's the map, the rules, the
-recipes, and the traps.
-
-## AI 协作规则（跨会话）
-
-开始开发前，先阅读 `../ai-hub/docs/02-routing-rules.md` 和
-`../ai-hub/docs/03-model-capability.md`。如需修改协作方式或模型路由，再阅读
-`../ai-hub/docs/01-architecture.md` 与 `../ai-hub/docs/04-decisions.md`，并先更新 ADR。
-
-- 当前云端 agent 负责需求澄清、架构、跨文件修改、疑难排障和最终验收；不要把整个开发任务盲目转交本地模型。
-- 确定性、重复、批量子任务优先使用 L0 脚本；可复用脚本放入 `scripts/`。动手前先查 `../ai-hub/REGISTRY.md` 与现有 `scripts/`：有就复用，只差参数就参数化，没有才新建，新建后登记回该表。
-- 固定结构的语义子任务可使用 L1；编码与结构化生成默认使用 `local-code`（gemma4），需要深度推理时才使用 `local-heavy`（gpt-oss:20b，必须 `thinking:false` 且 `max_tokens>=6000`）。
-- 行为保持型重构、跨文件改造和模糊需求由当前云端 agent 处理，不交给本地模型反复试错。
-- 本地模型通过既有 LiteLLM 网关调用，凭据不得写入仓库；所有本地产出必须经测试、typecheck 或 schema 校验，失败时升级给当前 agent，不盲目重试。
-- 新形成的稳定规则与踩坑经验必须回写到本文件或 `../ai-hub/docs/`，不能只留在会话中。
-- 每次更新仍须遵守本项目的 `npm run verify` 验收与 `UPDATE.md` 记录约定。
-
-### 单任务执行循环（每个 todolist 任务都走这 6 步）
-
-1. **定题**：从 `todolist.md` 取一个模块，先写清「做什么 / 不做什么 / 验收标准」，格式参考 `i18n-plan.md`。范围不清先问，不猜。
-2. **摸现状**：读相关源码与迁移，列出受影响文件和数据表。此步只读不写。
-3. **拆分**：确定性重复部分 → `scripts/` 脚本；结构固定的语义子任务 → L1；编码/结构化生成 → `local-code`；跨文件改造、行为保持型重构、模糊需求 → 云端 agent 自己做。
-4. **实施**：小步改，每步 `nvm use 22` + `npm run verify`。验证不过就回退，不在失败上叠加修补。
-5. **验收**：`npm run verify` 全绿，再走一遍关键路径（dev/preview 实测或 Local Explorer 查数据）。本地模型产出未经校验一律不算完成。
-6. **收口**：`UPDATE.md` 记一条（原因/内容/结果），`todolist.md` 更新状态，新踩坑经验回写本文件或 `../ai-hub/docs/`。
+A guide for contributors and automated tooling making changes to Kovio: a
+small, full-Cloudflare ecommerce store (Astro 7 SSR on Workers + D1 + KV +
+Stripe / Lightning). Kovio is a minshop-based store with Kovio-specific
+features (seven-locale i18n, API Keys service access, customer addresses,
+currency display, digital delivery, refunds, navigation menus, and
+two-step guest checkout). Read this before editing. It's the map, the rules,
+the recipes, and the traps.
 
 ## The loop (run this constantly)
 
 ```sh
 nvm use 22         # REQUIRED — the supported toolchain runs on Node 22
-npm run verify     # complete storefront + D1 + MCP green/red gate
+npm run verify     # full gate: theme sync, unit tests, astro check, theme
+                   # contract checks, production build, built-CSS check,
+                   # D1 integration, Stripe country data, and MCP check
 ```
 
-`npm run verify` is the single signal that a change is sound: it runs unit tests,
-full Astro diagnostics, the production build, the clean-room D1 integration, and
-the MCP typecheck/deployment dry run. If it's green, the change holds together.
+`npm run verify` is the single signal that a change is sound: it runs theme
+sync, the Vitest unit suite, full Astro diagnostics, the theme contract
+checks, the production build, the built-CSS check, the D1 integration
+suite (reservations, refunds, media, menus, guest access, shipping, API
+keys), the Stripe country data check, and the MCP check. If it's green,
+the change holds together.
 Run it after every meaningful edit, not just at the end.
 
-Other commands: `npm run dev` (astro dev), `npm run preview` (wrangler dev =
-production mode, for testing middleware/auth), `npm run db:migrate` (local D1),
-`npm test`.
+Other commands: `npm run dev` (astro dev), `npm run preview` (wrangler dev
+on the built output: `wrangler dev -c dist/server/wrangler.json
+--persist-to .wrangler/state`), `npm test` (vitest run), `npm run
+test:integration`, `npm run db:migrate` / `npm run db:migrate:remote`
+(apply migrations to the local/remote D1 via the `DB` binding), `npm run
+mcp:dev` / `npm run mcp:check`.
 
 ### Inspecting local data: use Local Explorer, not the CLI
 
 Any local dev server (`npm run dev`, `npm run preview`) serves Cloudflare's
 Local Explorer — a UI at `/cdn-cgi/explorer` and a self-describing REST API at
-`/cdn-cgi/explorer/api` covering D1, KV, R2, Durable Objects and Workflows.
+`/cdn-cgi/explorer/api` covering D1, KV, Durable Objects and Workflows.
 It reads the same local state the app does, with no setup.
 
 Prefer it over `npx wrangler d1 execute --local` for reads and fixture setup:
 that spawns a process each time (~1.2s) where this is an HTTP call (~0.02s) —
-roughly 70x, which is the difference between checking state freely and avoiding
-it. `GET /cdn-cgi/explorer/api` returns the OpenAPI spec, so the endpoints are
-discoverable rather than memorized. The D1 database id is the binding name:
+roughly 70x, the difference between checking state freely and avoiding
+it. `GET /cdn-cgi/explorer/api` returns the OpenAPI spec, so the endpoints
+are discoverable rather than memorized. The D1 database id is the binding name:
 
 ```sh
 curl -s localhost:4321/cdn-cgi/explorer/api/d1/database/DB/raw \
@@ -113,41 +101,61 @@ src/
   env.d.ts               Cloudflare.Env binding/secret types
   layouts/               Layout.astro (storefront), AdminLayout.astro
   features/
-    products/  db · form · image · ProductForm.astro · sort · search · stock · slug
+    products/  db · form · image · sort · search · stock · slug
     orders/    db · number · reservations (atomic checkout stock holds)
-    payments/  provider (port) · stripe · opennode · lightning-provider · index (factory)
-               lightning/  backend (port) · phoenixd · lnbits · index · rate · pending
-    shipping/  calculator (zones + ShippingCalculator port)
-    storage/   provider (port) · r2 · index (factory)
+    payments/  provider (port) · stripe · opennode · lightning (demo)
+                lightning/  backend (port) · phoenixd · lnbits · rate · pending
+                checkout/  form OR JSON {items} → checkout_url
+    shipping/  calculator (zones + rates) · labels · delivery method
+    storage/   provider (port) · kv adapter (img/ & dl/ prefixes) · r2 adapter (optional)
     email/     provider (port) · resend · cloudflare · index (factory) · orderConfirmation
     auth/      access (CF Access JWT) · session (admin login cookie) · turnstile · Turnstile.astro
     catalog/   serialize · http  (public API shapes for /api/products)
     cart/ categories/ customers/ media/ pages/
+    account/   customer addresses (magic-link sign-in)
+    apiKeys/   service access (HMAC)
+    currency/  currency selection + display
+    digitalDelivery/  digital product file entitlement
+    http/      origin handling
+    ids/       publicId / token / leakGate
+    navigation/ nav menus (db, admin)
+    refunds/   refund sync + RefundPanel
+    search/    provider (port) · fts · vector (Workers AI + Vectorize)
+    secrets/   provider key vault (AES-256-GCM under SECRETS_KEK)
+    seed/      demo seed (raw SQL imports)
+    settings/  runtime D1 settings
+    cache/     Workers Caching purge/tags (deployPurgeAuth)
+    storefront/ shell, controls, catalog models, productCard, productDetail
+    translations/ save/apply + TranslationForm (i18n admin UI)
   pages/
+    [lang]/    locale-prefixed storefront routes (i18n; see src/i18n)
     index, products/[slug], categories/[slug], pages/[slug], search, cart, checkout
     product/[slug], category/[slug] — 301s to the plural URLs; keep indefinitely
     pay/[publicId] (Lightning invoice page), order/[token] (confirmation)
     admin/ (CRUD UI, login, logout)
     api/ (cart, webhook, admin/*; checkout — form OR JSON {items} → checkout_url;
-          products, products/[slug] — public machine-readable catalog)
-    images/[...key] (serves R2), sitemap.xml, robots.txt
+          products, products/[slug] — public machine-readable catalog;
+          admin/media/[id] — the only place a stored object leaves storage)
+    images/[...key] (serves KV objects), sitemap.xml, robots.txt, llms.txt
 ```
 
 **Ports & adapters (the seams).** Routes depend on interfaces, never on a vendor.
 To swap/add a provider, write one adapter file + wire the factory:
 
 | Port | Where | Factory | Adapters |
-|---|---|---|---|
+|---|---|---|---|---|
 | `PaymentProvider` | `payments/provider.ts` | `payments/index.ts` | stripe, opennode, lightning |
 | `LightningBackend` | `payments/lightning/backend.ts` | `payments/lightning/index.ts` | phoenixd, lnbits |
 | `ShippingCalculator` | `shipping/calculator.ts` | (config-rates) | carrier rates (future) |
-| `StorageProvider` | `storage/provider.ts` | `storage/index.ts` | r2 |
+| `StorageProvider` | `storage/provider.ts` | `storage/index.ts` | kv (default), r2 (optional) |
 | `EmailProvider` | `email/provider.ts` | `email/index.ts` | resend, cloudflare |
 | `SearchProvider` | `search/provider.ts` | `search/index.ts` | fts, vector (Workers AI + Vectorize) |
 
 **Bindings.** Access Cloudflare bindings via `import { env } from 'cloudflare:workers'`
 (typed by `Cloudflare.Env` in `env.d.ts`). Never `Astro.locals.runtime.env`
-(removed in Astro v6). D1 = `env.DB`, R2 = `env.BUCKET`.
+(removed in Astro v6). D1 = `env.DB`; storage = `env.STORAGE` (KV namespace;
+images under the `img/` key prefix, private deliverables under `dl/`).
+There is no `env.BUCKET`.
 
 ## Invariants — do not break these
 
@@ -185,10 +193,10 @@ To swap/add a provider, write one adapter file + wire the factory:
 
 10. **Media is the only owner of stored files.** Products, pages, and the logo
     record USAGE by `image_key`; removing an image from any of them deletes the
-    association only. Only `/api/admin/media/:id` deletes an R2 object, and it
-    refuses while anything still references the row. Deletion and every
-    association write are guarded in a single SQL statement so the two cannot
-    race; never re-introduce a check-then-write.
+    association only. Only `/api/admin/media/:id` deletes the stored object
+    (via the storage adapter), and it refuses while anything still references
+    the row. Deletion and every association write are guarded in a single SQL
+    statement so the two cannot race; never re-introduce a check-then-write.
 11. **Page bodies are Markdown with `html: false`.** Raw HTML is escaped, not
     parsed, so a page body can never inject script — including from a
     compromised admin session. The storefront and the admin preview call the
@@ -223,7 +231,7 @@ To swap/add a provider, write one adapter file + wire the factory:
   `features/payments/lightning/<name>.ts`; add a case to `getLightningBackend()`.
 - **A shipping zone/rate:** edit `shipping.zones` in `config.ts` default (or
   `store.config.ts`). Pure logic lives in `shipping/calculator.ts` — unit-test it.
-- **A migration:** `npx wrangler d1 migrations create minshop-db <name>` → edit →
+- **A migration:** `npx wrangler d1 migrations create kovio-db <name>` → edit →
   `npm run db:migrate` (local) → `npm run db:migrate:remote` (prod, before deploy).
 - **An admin page:** `src/pages/admin/<x>.astro` using `AdminLayout` (add a nav
   entry there). Mutations go through `/api/admin/*` (covered by the auth gate).
@@ -274,7 +282,7 @@ These cost afternoons. Most are in the README "Gotchas" section too.
 ## Conventions
 
 - Comments explain *why*, match surrounding density. No attribution in commits.
-- Colocate tests: `foo.ts` + `foo.test.ts`. Test pure logic; integration (D1/R2)
+- Colocate tests: `foo.ts` + `foo.test.ts`. Test pure logic; integration (D1/KV)
   is verified against `wrangler dev`.
 - Don't install npm packages without asking. Don't run deploy/publish commands
   unless explicitly told.

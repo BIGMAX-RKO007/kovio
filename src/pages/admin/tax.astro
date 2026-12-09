@@ -1,0 +1,231 @@
+---
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { countryOptions } from '../../features/shipping/countries';
+import {
+  TAX_LIMITS,
+  fingerprintTaxConfig,
+  replaceInvalidTaxConfig,
+  saveTaxConfig,
+  type TaxValidationError,
+} from '../../features/tax/settings';
+import {
+  blankTaxRows,
+  documentToForm,
+  INITIAL_TAX_ROWS,
+  parseTaxForm,
+  TAX_ROWS_PER_CLICK,
+  type TaxFormModel,
+} from '../../features/tax/form';
+
+export const prerender = false;
+
+const settings = Astro.locals.settings;
+const parsed = settings?.taxConfig ?? ({ status: 'absent' } as const);
+// The invalid document never leaves the server — only its fingerprint does.
+const invalidFingerprint =
+  parsed.status === 'invalid' ? await fingerprintTaxConfig(parsed.raw) : null;
+const choices = countryOptions();
+
+let model: TaxFormModel = parsed.status === 'valid'
+  ? documentToForm(parsed.config)
+  : { enabled: false, revision: 0, rows: blankTaxRows(0, INITIAL_TAX_ROWS) };
+let errors: TaxValidationError[] = [];
+let notice: string | null = null;
+let conflict = false;
+let preview = false;
+let saved = Astro.url.searchParams.get('saved') === '1';
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const action = String(form.get('_action') ?? 'save');
+  const rowCount = Number(form.get('row_count') ?? INITIAL_TAX_ROWS);
+  const parsedForm = parseTaxForm(form, rowCount);
+  model = parsedForm.model;
+
+  // Structural re-render: nothing is written to D1 and no validation is applied,
+  // so a half-filled document survives the round trip with JS disabled.
+  if (action === 'add_rows') {
+    model.rows = [
+      ...model.rows,
+      ...blankTaxRows(model.rows.length, TAX_ROWS_PER_CLICK),
+    ].slice(0, TAX_LIMITS.countries + TAX_ROWS_PER_CLICK);
+  } else if (action === 'preview') {
+    preview = true;
+    errors = parsedForm.errors;
+    saved = false;
+  } else {
+    errors = parsedForm.errors;
+    if (errors.length === 0) {
+      const result =
+        action === 'replace' && invalidFingerprint
+          ? await replaceInvalidTaxConfig(env.DB, String(form.get('fingerprint') ?? ''), parsedForm.document)
+          : await saveTaxConfig(env.DB, parsedForm.model.revision, parsedForm.document);
+      if (result.ok) return Astro.redirect('/admin/tax?saved=1', 303);
+      if (result.reason === 'conflict') {
+        conflict = true;
+        notice = 'Tax rates changed in another tab. Reload and review before saving yours.';
+      } else if (result.reason === 'too_large') {
+        notice = 'That configuration is too large to store. Remove some countries.';
+      } else {
+        errors = result.errors ?? [];
+      }
+    }
+    saved = false;
+  }
+}
+
+const errorFor = (index: number) => errors.filter((e) => e.countryIndex === index);
+const previewRows = model.rows.filter((r) => r.country !== '' && !r.remove);
+const countryName = (code: string) => choices.find((c) => c.code === code)?.name ?? code;
+---
+
+<AdminLayout title="Tax" active="tax">
+  <div class="mb-8 flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h1 class="font-serif text-3xl tracking-tight">Tax</h1>
+      <p class="mt-2 text-sm text-gray-500">
+        One fixed rate per destination country. <strong>Included</strong> means the listed price
+        already contains the tax; <strong>Added</strong> means it is charged on top. Shipping is not
+        taxed. Rates are set by you and are not tax advice.
+      </p>
+    </div>
+    <a href="/admin/settings" class="text-xs uppercase tracking-widest text-gray-500 hover:text-brand">
+      Settings &rarr;
+    </a>
+  </div>
+
+  {saved && (
+    <p class="mb-6 rounded-md border border-green-300 bg-green-50 px-4 py-3 text-sm text-green-800">Tax rates saved.</p>
+  )}
+  {notice && (
+    <p class={`mb-6 rounded-md border px-4 py-3 text-sm ${conflict ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-red-300 bg-red-50 text-red-800'}`}>
+      {notice}
+    </p>
+  )}
+  {parsed.status === 'invalid' && (
+    <div class="mb-6 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
+      <strong class="font-semibold">The saved tax configuration could not be read:</strong> {parsed.error}
+      <p class="mt-2">
+        Fixed rates are inactive (0% tax) until you replace it. Review the rows below and use
+        <strong>Replace invalid configuration</strong>.
+      </p>
+    </div>
+  )}
+  {errors.length > 0 && (
+    <div class="mb-6 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
+      Fix the marked rows before saving: {errors[0]?.message}
+    </div>
+  )}
+
+  <form method="POST" class="space-y-8">
+    <input type="hidden" name="revision" value={model.revision} />
+    <input type="hidden" name="row_count" value={model.rows.length} />
+    {invalidFingerprint && <input type="hidden" name="fingerprint" value={invalidFingerprint} />}
+
+    <section class="rounded-md border border-line bg-white/60 p-4">
+      <label class="flex items-center gap-3 text-sm">
+        <input type="checkbox" name="enabled" value="1" checked={model.enabled} class="size-4" />
+        <span><strong class="font-semibold">Use fixed tax rates</strong> — unconfigured countries stay at 0%.</span>
+      </label>
+      <p class="mt-3 text-xs text-gray-500">
+        A non-zero rate on card checkout disables promotion codes for that session so the tax base
+        stays the same across payment methods. A 0% rate or an unconfigured country keeps your
+        promotion-code setting. Digital-only checkouts keep Stripe Tax when it is enabled in Settings.
+      </p>
+    </section>
+
+    <section class="overflow-x-auto rounded-md border border-line bg-white/60">
+      <table class="w-full text-sm">
+        <thead class="bg-gray-50 text-left text-xs uppercase tracking-widest text-gray-500">
+          <tr>
+            <th class="px-3 py-2">Country</th>
+            <th class="px-3 py-2">Rate (%)</th>
+            <th class="px-3 py-2">Tax mode</th>
+            <th class="px-3 py-2">Delete</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            model.rows.map((row, i) => (
+              <tr class="border-t border-line">
+                <td class="px-3 py-2">
+                  <select name={`country_${i}`} class="w-56 rounded border border-line px-2 py-1">
+                    <option value="">— none —</option>
+                    {choices.map((c) => (
+                      <option value={c.code} selected={c.code === row.country}>{c.name} ({c.code})</option>
+                    ))}
+                  </select>
+                  {errorFor(i).filter((e) => e.field === 'country').map((e) => (
+                    <p class="mt-1 text-xs text-red-700">{e.message}</p>
+                  ))}
+                </td>
+                <td class="px-3 py-2">
+                  <input
+                    type="text"
+                    name={`rate_${i}`}
+                    value={row.rateValue}
+                    inputmode="decimal"
+                    class="w-24 rounded border border-line px-2 py-1"
+                  />
+                  {errorFor(i).filter((e) => e.field === 'rateBps').map((e) => (
+                    <p class="mt-1 text-xs text-red-700">{e.message}</p>
+                  ))}
+                </td>
+                <td class="px-3 py-2">
+                  <select name={`inclusive_${i}`} class="rounded border border-line px-2 py-1">
+                    <option value="added" selected={!row.included}>Added</option>
+                    <option value="included" selected={row.included}>Included</option>
+                  </select>
+                </td>
+                <td class="px-3 py-2">
+                  <input type="checkbox" name={`remove_${i}`} value="1" checked={row.remove} class="size-4" />
+                </td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </section>
+
+    {preview && (
+      <section class="rounded-md border border-line bg-white/60 p-4">
+        <h2 class="text-sm font-semibold">Preview — nothing saved yet</h2>
+        <p class="mt-1 text-xs text-gray-500">
+          {model.enabled
+            ? 'Fixed tax rates are on. Countries not listed here are charged 0%.'
+            : 'Fixed tax rates are off: card checkout falls back to Stripe Tax when enabled in Settings.'}
+        </p>
+        {previewRows.length === 0 ? (
+          <p class="mt-3 text-sm text-gray-500">No country rules entered.</p>
+        ) : (
+          <ul class="mt-3 space-y-1 text-sm">
+            {previewRows.map((r) => (
+              <li>{countryName(r.country)} ({r.country}) → {r.rateValue}% → {r.included ? 'Included' : 'Added'}</li>
+            ))}
+          </ul>
+        )}
+      </section>
+    )}
+
+    <div class="flex flex-wrap items-center gap-3">
+      <button type="submit" name="_action" value="save" class="rounded bg-brand px-4 py-2 text-sm font-semibold text-white">
+        Save tax rates
+      </button>
+      <button type="submit" name="_action" value="preview" class="rounded border border-line px-4 py-2 text-sm">
+        Preview
+      </button>
+      <button type="submit" name="_action" value="add_rows" class="rounded border border-line px-4 py-2 text-sm">
+        Add {TAX_ROWS_PER_CLICK} rows
+      </button>
+      {
+        parsed.status === 'invalid' && (
+          <button type="submit" name="_action" value="replace" class="rounded border border-red-300 px-4 py-2 text-sm text-red-800">
+            Replace invalid configuration
+          </button>
+        )
+      }
+      <span class="text-xs text-gray-500">{model.rows.length} rows shown · {TAX_LIMITS.countries} country limit</span>
+    </div>
+  </form>
+</AdminLayout>

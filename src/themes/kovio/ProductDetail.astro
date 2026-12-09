@@ -61,6 +61,7 @@ const { model, purchase } = Astro.props;
       )
     }
 
+    {model.taxNote && <p class="mt-2 text-xs text-faint">{model.taxNote}</p>}
     <h1 class="font-serif text-4xl tracking-tight">{model.name}</h1>
     {model.digitalDelivery && <p class="mt-2 text-xs uppercase tracking-widest text-brand">{t('store.product.digital_download')}</p>}
     <p

@@ -32,6 +32,9 @@ import { shippingFor } from '../../features/shipping/effective';
 import { shipmentWeightFor } from '../../features/shipping/lines';
 import { stripeAllowedCountries, stripeSessionDestination } from '../../features/payments/stripeCountries.ts';
 import { getConfig } from '../../config';
+import { effectiveTax } from '../../features/tax/effective';
+import { checkoutTaxIntent } from '../../features/tax/checkoutIntent';
+import { totalWithTax, taxSnapshot } from '../../features/payments/tax.ts';
 import {
   reserveInventory,
   releaseInventoryReservation,
@@ -381,6 +384,18 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
     );
   }
 
+  // One decision for every rail: a cart-selected country is only a quote hint,
+  // never a tax jurisdiction. Digital-only sessions keep Stripe Tax (D4).
+  const intent = checkoutTaxIntent({
+    parsed: settings?.taxConfig,
+    subtotalCents,
+    shippingCents: shipping?.options[0]?.amountCents ?? 0,
+    hasDestination: Boolean(shipping && shipCountry),
+    country: shipCountry,
+    legacyAutomaticTax: settings.taxEnabled ?? cfg.tax.enabled,
+    merchantPromotionCodes: settings.discountsEnabled ?? cfg.discounts.enabled,
+  });
+
   let checkoutUrl: string;
   try {
     const result = await provider.createCheckout({
@@ -398,8 +413,10 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
       // so inventory remains held until its verified expiry/failure webhook.
       cancelUrl,
       shipping,
-      allowPromotionCodes: settings.discountsEnabled ?? cfg.discounts.enabled,
-      automaticTax: settings.taxEnabled ?? cfg.tax.enabled,
+      allowPromotionCodes: intent.allowPromotionCodes,
+      automaticTax: intent.automaticTax,
+      selectedTax: intent.selectedTax,
+      fixedTax: intent.fixedTax,
       orderItemsJson: JSON.stringify(
         lines.map((l) => ({ id: l.product.id, q: l.qty, n: l.name, p: l.unitPriceCents, v: l.variantId })),
       ),
@@ -408,6 +425,9 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
       metadata: {
         public_id: publicId,
         reservation_id: publicId,
+        // The settlement webhook has no cart context: carry the tax mode so an
+        // inclusive Stripe order is not stored as an extra tax charge.
+        ...intent.stripeTaxMetadata,
       },
       accessToken,
       locale,
@@ -784,6 +804,11 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
       await deleteGuestAccessIfUnsettled(env.DB, lnPublicId);
       return cjson({ error: 'Some inventory just sold out. Refresh the catalog and retry.' }, 409);
     }
+    const tax = effectiveTax(jsonSettings.taxConfig, {
+      subtotalCents,
+      shippingCents: chosen.amountCents,
+      country: shipTo.country,
+    });
     try {
       const minted = await mintLightningOrder(env.DB, await getLightningBackend(), {
         origin,
@@ -795,6 +820,9 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
         shippingLabel: chosen.label,
         shippingWeightGrams: inAppQuote.shipmentWeightGrams,
         deliveryMethod: chosen.pickup ? 'pickup' : 'shipping',
+        taxCents: tax.quote.taxCents,
+        taxRateBps: tax.quote.rateBps,
+        taxInclusive: tax.quote.inclusive,
         itemsJson: JSON.stringify(
           lines.map((l) => ({ id: l.product.id, v: l.variantId, q: l.qty, n: l.name, p: l.unitPriceCents })),
         ),
@@ -829,7 +857,10 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
         subtotal_cents: subtotalCents,
         shipping_cents: chosen.amountCents,
         shipping_label: chosen.label,
-        total_cents: subtotalCents + chosen.amountCents,
+        total_cents: totalWithTax(subtotalCents, chosen.amountCents, taxSnapshot({ taxCents: tax.quote.taxCents, taxRateBps: tax.quote.rateBps, taxInclusive: tax.quote.inclusive })),
+        tax_cents: tax.quote.taxCents,
+        tax_inclusive: tax.quote.inclusive,
+        tax_rate_bps: tax.quote.rateBps,
         ship_to: shipTo,
         items: lines.map((l) => ({
           slug: l.product.slug,
@@ -877,6 +908,15 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
     return cjson({ error: 'Some inventory just sold out. Refresh the catalog and retry.' }, 409);
   }
 
+  const intent = checkoutTaxIntent({
+    parsed: jsonSettings.taxConfig,
+    subtotalCents,
+    shippingCents: chosen?.amountCents ?? hostedQuote?.options[0]?.amountCents ?? 0,
+    hasDestination: method === 'stripe' ? Boolean(sessionCountries) : Boolean(chosen && shipTo),
+    country: method === 'stripe' ? stripeCountry : (shipTo?.country ?? null),
+    legacyAutomaticTax: jsonSettings.taxEnabled ?? cfg.tax.enabled,
+    merchantPromotionCodes: jsonSettings.discountsEnabled ?? cfg.discounts.enabled,
+  });
   let result;
   try {
     result = await provider.createCheckout({
@@ -909,14 +949,19 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
             email: shipTo.email,
           },
         }),
-      allowPromotionCodes: jsonSettings.discountsEnabled ?? cfg.discounts.enabled,
-      automaticTax: jsonSettings.taxEnabled ?? cfg.tax.enabled,
+      allowPromotionCodes: intent.allowPromotionCodes,
+      automaticTax: intent.automaticTax,
+      selectedTax: intent.selectedTax,
+      fixedTax: intent.fixedTax,
       orderItemsJson: JSON.stringify(
         lines.map((l) => ({ id: l.product.id, q: l.qty, n: l.name, p: l.unitPriceCents, v: l.variantId })),
       ),
       metadata: {
         public_id: publicId,
         reservation_id: publicId,
+        // The settlement webhook has no cart context: carry the tax mode so an
+        // inclusive Stripe order is not stored as an extra tax charge.
+        ...intent.stripeTaxMetadata,
       },
       accessToken,
     });
@@ -947,12 +992,15 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
     order_public_id: publicId,
     currency: storeCurrency.toUpperCase(),
     subtotal_cents: subtotalCents,
+    tax_cents: intent.selectedTax.taxCents,
+    tax_inclusive: intent.selectedTax.taxInclusive,
+    tax_rate_bps: intent.selectedTax.taxRateBps,
     // The rate this order was priced with, when the in-app step chose one —
     // the Lightning branch has always echoed it; demo/OpenNode should too.
     ...(chosen && {
       shipping_cents: chosen.amountCents,
       shipping_label: chosen.label,
-      total_cents: subtotalCents + chosen.amountCents,
+      total_cents: totalWithTax(subtotalCents, chosen.amountCents, taxSnapshot(intent.selectedTax)),
     }),
     items: lines.map((l) => ({
       slug: l.product.slug,

@@ -7,6 +7,7 @@
 // persist is worth a 500 — that is the one case where a retry helps.
 
 import type { RefundSyncInput } from '../payments/provider';
+import type { Refund } from './db.ts';
 // Explicit .ts extension: this module is imported directly by
 // test/integration/refunds.mjs under node's type stripping, which does not resolve
 // extensionless relative paths. allowImportingTsExtensions is on, so Vite and
@@ -14,8 +15,16 @@ import type { RefundSyncInput } from '../payments/provider';
 import { syncProviderRefund, openRefundReview, openReviewIfOverRefunded } from './db.ts';
 
 export type SyncOutcome =
-  /** Applied; `deltaCents` is how much the provider total advanced by. */
-  | { status: 'processed'; orderId: number; deltaCents: number; fullyRefunded: boolean }
+  /** Applied; `deltaCents` is how much the provider total advanced by. The
+   *  `refund` row is passed on to the outbox so the customer notice can carry
+   *  the versioned generation of this exact refund. */
+  | {
+      status: 'processed';
+      orderId: number;
+      deltaCents: number;
+      fullyRefunded: boolean;
+      refund: Refund;
+    }
   /** Valid, already known — a duplicate or out-of-order event. */
   | { status: 'no_change'; orderId: number }
   /** Valid but not correlated to an order yet; kept for reconciliation. */
@@ -186,5 +195,6 @@ export async function applyRefundEvent(
     orderId: order.id,
     deltaCents: result.deltaCents,
     fullyRefunded: result.fullyRefunded,
+    refund: result.refund,
   };
 }

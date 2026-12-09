@@ -19,6 +19,10 @@ export interface PendingPayment {
   email: string | null;
   items: string | null; // JSON: [{ id, q, n, p }]
   shipping_cents: number;
+  /** Fixed-rate tax snapshot (0044). inclusive = tax is part of amount_total_cents. */
+  tax_cents: number;
+  tax_rate_bps: number | null;
+  tax_inclusive: number;
   /** Which service was chosen, and what the shipment weighed when it was priced.
    *  Under weight bands the amount alone no longer explains itself. */
   shipping_label: string | null;
@@ -44,6 +48,10 @@ export interface NewPendingPayment {
   /** Pre-serialized JSON cart snapshot persisted server-side. */
   itemsJson: string | null;
   shippingCents?: number;
+  /** Fixed-rate tax snapshot for in-app rails; carried through settlement. */
+  taxCents?: number;
+  taxRateBps?: number | null;
+  taxInclusive?: boolean;
   shippingLabel?: string | null;
   shippingWeightGrams?: number | null;
   deliveryMethod?: 'pickup' | 'shipping' | null;
@@ -58,8 +66,8 @@ export async function createPendingPayment(db: D1Database, p: NewPendingPayment)
   await db
     .prepare(
       `INSERT INTO pending_payments
-         (public_id, payment_hash, backend, bolt11, amount_sat, amount_total_cents, currency, email, items, shipping_cents, shipping_label, shipping_weight_grams, delivery_method, ship_address, expires_at, reservation_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (public_id, payment_hash, backend, bolt11, amount_sat, amount_total_cents, currency, email, items, shipping_cents, tax_cents, tax_rate_bps, tax_inclusive, shipping_label, shipping_weight_grams, delivery_method, ship_address, expires_at, reservation_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       p.publicId,
@@ -72,6 +80,9 @@ export async function createPendingPayment(db: D1Database, p: NewPendingPayment)
       p.email,
       p.itemsJson,
       p.shippingCents ?? 0,
+      p.taxCents ?? 0,
+      p.taxRateBps ?? null,
+      p.taxInclusive ? 1 : 0,
       p.shippingLabel ?? null,
       p.shippingWeightGrams ?? null,
       p.deliveryMethod ?? null,
@@ -153,6 +164,9 @@ export function pendingToPaidOrder(p: PendingPayment): PaidOrderInput {
     email: p.email,
     amountTotalCents: p.amount_total_cents,
     shippingCents: p.shipping_cents,
+    taxCents: p.tax_cents ?? 0,
+    taxRateBps: p.tax_rate_bps ?? null,
+    taxInclusive: p.tax_inclusive === 1,
     shippingLabel: p.shipping_label,
     shippingWeightGrams: p.shipping_weight_grams,
     deliveryMethod: p.delivery_method === 'pickup' ? 'pickup' : p.delivery_method === 'shipping' ? 'shipping' : null,

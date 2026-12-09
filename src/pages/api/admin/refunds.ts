@@ -2,7 +2,8 @@ import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
 import { applyRefundEvent } from '../../../features/refunds/sync';
 import { listUnmatchedRefundEvents, dismissRefundEvent } from '../../../features/refunds/db';
-import { sendRefundNotice } from '../../../features/refunds/notify';
+import { queueRefundNotice } from '../../../features/refunds/notify';
+import { deliverOrderNotifications } from '../../../features/email/outbox';
 import { getOrder } from '../../../features/orders/db';
 import { getPaymentProvider, type PaymentMethod } from '../../../features/payments';
 
@@ -69,11 +70,14 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     // recognised, so this is the path that owes the customer the notice — the
     // original webhook could not send one because it never matched an order.
     if (outcome.status === 'processed') {
-      await sendRefundNotice(
-        outcome.orderId,
-        outcome.deltaCents,
-        new URL(request.url).origin,
-      );
+      await queueRefundNotice(env.DB, outcome.refund);
+      // The reconciliation retry is the first moment the money is recognised,
+      // so it also has to deliver the notice it just queued.
+      try {
+        await deliverOrderNotifications(env.DB, outcome.orderId, new URL(request.url).origin);
+      } catch (err) {
+        console.error('Refund notice delivery failed:', err);
+      }
     }
     return redirect(await orderUrl(outcome.orderId), 303);
   }

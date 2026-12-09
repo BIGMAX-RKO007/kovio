@@ -5,6 +5,126 @@
 
 ---
 
+## 2026-12-09 · 第 29 次更新（P7 §10 复审通过收口）
+
+### 原因
+§10 审批建议修复后完成复审，需要把「已修复 + 验证证据」写回方案文档并同步项目记录。
+
+### 内容
+- `P7plan.md` §10：审批结论改为「复审通过（代码侧）」；建议 1–3 各自补「✅ 已修复」状态、文件位置与测试证据；P2 三项标记已修复（含 Admin Preview 汇总）；§10.4 勾选代码侧前置条件，仅保留沙箱 T08b/T08c 未完成
+- 复审实测：Vitest 100 files / 1042 tests；`astro check` 0 errors / 0 warnings；`npm run build` 通过
+
+### 结果
+- 代码侧审批闭环完成；剩余为 Stripe 沙箱实发、远程迁移 0044、提交与部署（均待授权）
+- 仅文档变更；未提交、未部署、未操作远程 D1
+
+---
+
+## 2026-12-09 · 第 28 次更新（P7 §10 审批建议修复）
+
+### 原因
+按 `P7plan.md` §10 第一次审批建议修复 3 个 P0/P1 与 3 个 P2 问题；修复中另发现并消除两处一致性 bug。
+
+### 内容
+- 建议 1：`checkoutTaxIntent` 在非零固定税率（真实目的地）时把 `tax_inclusive` / `tax_rate_bps` 写入 Stripe Session `metadata`，webhook 读回传 `recordPaidOrder`（`stripeTax.test.ts` 新增结算用例）
+- 建议 2：`effectiveTax` 在文档 `enabled=false` 时等价 absent，恢复 `tax_enabled` 的 Stripe Tax 开关（`effective.test.ts` + 集成回归）
+- 建议 3：统一 `checkoutTaxIntent` 决策点——购物车/回退国家只是报价提示而非税务管辖地；纯数字订单不传 `fixedTax`、保留 Stripe Tax 与 promo 设置（`checkoutIntent.test.ts` + 集成回归）
+- P2-1：`enabled=true` 且 0 国家在 `validateTaxDocument` 与 `normalizeTaxConfig` 双重拒绝
+- P2-2：展示页与 API 响应统一走 `totalWithTax` / `taxSnapshot`；修复 `checkout.astro` 字段名映射错误（`rateBps/inclusive` → `taxRateBps/taxInclusive`，此前含税总额会被误加税）与 JSON 结账分支残留的未定义 `tax` 引用
+- P2-3：`/admin/tax` 新增无 JS「Preview」按钮，服务端回渲染「国家 → 税率 → Included/Added」汇总，不落库
+- `test/integration/tax.mjs` 新增 §10 回归组（启用空规则、开关回落、数字购物车 + 含税 metadata）
+
+### 结果
+- 门禁：单测 1042/1042（100 files）；`astro check` 0 errors；生产构建、`theme:check`、`check-built-css`、Stripe 国家检查通过；8 个 node D1 集成脚本全绿（含新增 tax）
+- 未进入 Stripe 沙箱 T08b/T08c；未提交、未部署、未操作远程 D1
+
+---
+
+## 2026-12-09 · 第 27 次更新（P7 第一次审批建议入档）
+
+### 原因
+P7 代码审查发现 3 个会导致错收/漏收税的缺陷，需要把审批结论固化到方案文档。
+
+### 内容
+- `P7plan.md` 新增 §10「第一次审批建议」：审批结论（有条件通过）、门禁实测、建议 1–3（Stripe 含税快照缺失、`enabled=false` 未回落 Stripe Tax、纯数字未按 D4 分支）与 P2 建议（启用但 0 国家、总额公式重复、预览缺失）、复审前置条件
+- 结论为修复前不进入 Stripe 沙箱 T08b/T08c，不提交、不部署
+
+### 结果
+- 审批意见与代码位置、影响、修复建议和验收口径一一对应；仅文档变更
+
+---
+
+## 2026-12-09 · 第 26 次更新（P7 固定税率：代码侧实施）
+
+### 原因
+P7 方案已复核收口；按阶段 A–G 落地国家级固定税率与含税/另加口径贯通。
+
+### 内容
+- 阶段 A/B：`src/features/tax/calculator.ts`（纯函数，half-up、含税/另加、未配置 fail closed）+ `settings.ts`（`tax_config` 单文档、schema/revision、校验、指纹、乐观并发保存）；`StoreSettings.taxConfig` 复用整表读取
+- 阶段 C：`/admin/tax` 页面（默认 30 行 + 服务端“增加 10 行”，无 JS 可提交、空行忽略、删除 checkbox、错误回显、无效文档指纹重建）；`AdminLayout` 导航 + 全局无效配置横幅
+- 阶段 D：三条站内轨道共用 `payments/tax.ts` 的 `totalWithTax`；`CreateCheckoutParams.selectedTax`、`pending_payments` 税快照、`pendingToPaidOrder` 透传；`migrations/0044_order_tax_mode.sql` 新增税模式列
+- 阶段 E：Stripe 行为矩阵（非零固定税率 → TaxRate 桥接、关闭 `automatic_tax` 与 promo；0%/未配置 → 0 税；纯数字保留 Stripe Tax）；TaxRate 缓存按 test/live + rateBps + inclusive + key 指纹隔离，失效重建一次后阻断
+- 阶段 F：结账页/购物车/商品页税额与提示，7 语言新增税相关 key；后台金额校验、CSV 小计反推、订单邮件（receipt + owner）按 `tax_inclusive` 分支
+- 阶段 G：`test/integration/tax.mjs`（计算 + 文档守卫 + 订单快照一致性）接入 `test:integration`
+
+### 结果
+- 门禁：单测 1036/1036（99 files）；`astro check` 0 errors；生产构建、`theme:check`、`check-built-css`、Stripe 国家检查通过；8 个 node D1 集成脚本全绿
+- Stripe 沙箱实发（T08/T08b/T08c）需要真实测试密钥与目标地区税务注册，代码路径已用 mocked provider + 真实 D1 验证，实发留待运营侧
+- 远程 D1 未操作；未提交、未部署
+
+---
+
+## 2026-12-09 · 第 25 次更新（P7 方案复核与边界补强）
+
+### 原因
+复核商家调整后的 P7 方案，补齐 Stripe 数字商品、未配置国家、TaxRate 缓存与多行舍入边界。
+
+### 内容
+- `P7plan.md`：D4 改为纯数字会话在 `tax_enabled=true` 时保留 Stripe Tax（账单地址计税）；新增 D10–D12（未配置/0% 国家行为、test/live TaxRate 缓存隔离、多行舍入实测）
+- D9 限定为非零固定税率才关闭 promo；0% / 未配置国家保留原优惠开关，Admin 增加说明
+- Admin 无 JS 表单改为默认 30 行 + 服务端增加 10 行，避免约 6 万个国家 option 节点
+- 验收扩展为 T01–T16 + T08b/T08c/T09b；JSON checkout 增加税额字段
+
+### 结果
+- P7 的 Stripe 行为矩阵与验收边界完整；仅文档变更，未提交、未部署、未操作远程 D1
+
+---
+
+## 2026-12-08 · 第 24 次更新（P6 方案文档收口 + P7 方案起草）
+
+### 原因
+P6 代码侧已验收通过，需要把方案文档同步为「已实现 + 决策结论」，并据 todolist 规划 P7 税务轻量版。
+
+### 内容
+- `P6plan.md`：审计矩阵、范围、实现步骤、风险表全部改为已完成状态；新增决策 D1–D4（退款 generation = 退款账本 id、数字交付固定 kind、模板 text+html、密钥不回显）；原「交接顺序」改为执行结果
+- `src/features/email/outbox.ts`：修正退款注释（generation 是退款账本 id，会跳号，不是「第 N 次退款」）
+- 新增 `P7plan.md`：按国家固定税率 + 含税/另加 + 站内轨道计税 + Stripe TaxRate 桥接；含数据模型、迁移 0044、7 个实施阶段、T01–T15 验收矩阵与 DoD
+
+### 结果
+- 文档与代码语义一致；P7 具备可执行基线与明确决策（含 v1 限制：运费不计税、不做关税/州税）
+- 本轮仅文档 + 注释改动；未提交、未部署、未操作远程 D1
+
+---
+
+## 2026-12-08 · 第 23 次更新（P6 通知/邮件：Outbox 统一实现）
+
+### 原因
+P6 方案已收口；按 §6 交接顺序落地 provider Fail-Fast、退款并入 Outbox 与数字交付通知触点。
+
+### 内容
+- `getEmailProvider(settings?, deps?)`：可注入 `db` / `getSecret` / `emailBinding`；Resend key 格式非法时 `console.error` + 返回 `null`（Fail-Fast，避免 Outbox 对无效 key 盲重试），新增 6 项单测
+- 退款通知并入 Outbox：新增版本化 kind `order-refunded:<generation>`；废弃 `sendRefundNotice` 直发，统一为 `queueRefundNotice` 入队。webhook / admin 退款 / 手动记录 / 手动同步 / 对账重试五条路径全部收敛，并在入队后立即触发投递（不等 120s sweep）
+- generation 与金额从退款账本派生：generation 即退款 ledger id（AUTOINCREMENT，并发部分退款不会碰撞）；累计金额「截至该 generation」，延迟投递不会把后续退款算进旧通知
+- 数字交付通知：新增固定 kind `digital-delivery`，结算批次内原子入队（含 `file_key` 商品）；投递时从 guest access 取当前 Token 生成 `/order/<token>/download/<itm_>` 链接；纯函数模板 `digitalDeliveryEmail`（text + html，仅链接、无附件/存储 key）；全额退款 / 无 Token / demo 客户策略一律 skip
+- 测试：新增 `email/index.test.ts`、`outboxStore.test.ts`、`refunds/notify.test.ts`、`digitalDelivery.test.ts`；`outbox.test.ts` 增加退款发送/累计/重试/demo skip、数字交付 Token 链接/全额退款 skip 用例；`reservations.mjs` 增加数字商品结算入队断言
+
+### 结果
+- 门禁：单测 1005/1005（92 files）；`astro check` 0 errors / 0 warnings；生产构建与 `check-built-css` 通过；reservations / refunds / media / menus / guest-access / shipping / api-keys D1 集成全绿；Stripe 国家检查通过
+- 失败重试 / dead 流转在 mocked provider + 真实 D1 状态机下验证通过；真实 ESP 发送（E01–E05 线上验证）仍需 Admin 配置真实 key 后执行
+- 本轮未提交、未部署、未操作远程 D1
+
+---
+
 ## 2026-12-08 · 第 21 次更新（P5 阶段 E：买家侧浏览器验收进行中）
 
 ### 原因

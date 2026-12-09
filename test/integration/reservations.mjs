@@ -32,7 +32,7 @@ try {
   // separate Wrangler integration gate applies every real migration clean-room.
   for (const sql of [
     'CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, public_id TEXT UNIQUE, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, description TEXT NOT NULL, price_cents INTEGER NOT NULL, currency TEXT NOT NULL, stock INTEGER NOT NULL, active INTEGER NOT NULL, file_key TEXT, file_name TEXT, file_mime TEXT, file_size_bytes INTEGER)',
-    'CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, provider_session_id TEXT NOT NULL UNIQUE, public_id TEXT NOT NULL UNIQUE, email TEXT, amount_total_cents INTEGER NOT NULL, shipping_cents INTEGER NOT NULL DEFAULT 0, shipping_label TEXT, shipping_weight_grams INTEGER, delivery_method TEXT, discount_cents INTEGER NOT NULL DEFAULT 0, tax_cents INTEGER NOT NULL DEFAULT 0, currency TEXT NOT NULL, ship_address TEXT, status TEXT NOT NULL, payment_method TEXT, settlement_token TEXT, provider_payment_id TEXT)',
+    'CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, provider_session_id TEXT NOT NULL UNIQUE, public_id TEXT NOT NULL UNIQUE, email TEXT, amount_total_cents INTEGER NOT NULL, shipping_cents INTEGER NOT NULL DEFAULT 0, shipping_label TEXT, shipping_weight_grams INTEGER, delivery_method TEXT, discount_cents INTEGER NOT NULL DEFAULT 0, tax_cents INTEGER NOT NULL DEFAULT 0, currency TEXT NOT NULL, ship_address TEXT, status TEXT NOT NULL, payment_method TEXT, settlement_token TEXT, provider_payment_id TEXT, tax_rate_bps INTEGER, tax_inclusive INTEGER NOT NULL DEFAULT 0)',
     'CREATE TABLE order_items (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, product_id INTEGER, variant_id INTEGER, name TEXT NOT NULL, price_cents INTEGER NOT NULL, quantity INTEGER NOT NULL, public_id TEXT UNIQUE, file_key TEXT, file_name TEXT, file_mime TEXT, file_size_bytes INTEGER, downloads INTEGER NOT NULL DEFAULT 0)',
     'CREATE TABLE product_variants (id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL, label TEXT NOT NULL, price_delta_cents INTEGER NOT NULL DEFAULT 0, stock INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1)',
     "CREATE TABLE checkout_reservations (public_id TEXT PRIMARY KEY, items TEXT NOT NULL, payment_method TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', expires_at TEXT NOT NULL, terminal_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
@@ -415,6 +415,42 @@ try {
   // ...and no outbox rows either: no order, no email intent. (6 = the three
   // successful orders above × two kinds; the blocked one added none.)
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM order_notifications').first()).n, 6);
+
+  // A digital deliverable queues its download notice in the SAME settle batch
+  // as the order — there is no separate trigger that could be lost.
+  const digitalSession = 'digital-payment';
+  assert(
+    await recordPaidOrder(db, {
+      providerSessionId: digitalSession,
+      publicId: crypto.randomUUID(),
+      email: 'buyer@example.com',
+      amountTotalCents: 1200,
+      currency: 'usd',
+      items: [
+        {
+          productId: null,
+          name: 'Guide',
+          priceCents: 1200,
+          quantity: 1,
+          fileKey: 'dl/guide.pdf',
+          fileName: 'guide.pdf',
+          fileMime: 'application/pdf',
+        },
+      ],
+    }),
+  );
+  const digitalOrderId = (
+    await db.prepare('SELECT id FROM orders WHERE provider_session_id = ?').bind(digitalSession).first()
+  ).id;
+  assert.deepEqual(
+    (
+      await db
+        .prepare('SELECT kind FROM order_notifications WHERE order_id = ? ORDER BY kind')
+        .bind(digitalOrderId)
+        .all()
+    ).results.map((r) => r.kind),
+    ['customer-receipt', 'digital-delivery', 'owner-notification'],
+  );
 
   // Outbox state machine against REAL D1 — the exact statements outboxStore.ts
   // ships, not a unit-test interpretation of them: claim exclusivity, expired-

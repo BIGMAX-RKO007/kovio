@@ -26,6 +26,9 @@ export interface Order {
   shipping_weight_grams: number | null;
   discount_cents: number;
   tax_cents: number;
+  /** 0044 snapshot — optional for pre-migration fixtures; null/0 on legacy rows. */
+  tax_rate_bps?: number | null;
+  tax_inclusive?: number;
   currency: string;
   status: string; // payment status (e.g. 'paid' | 'refunded')
   payment_method: string | null; // 'stripe' | 'lightning' | 'opennode' (NULL = legacy/default)
@@ -166,6 +169,9 @@ export interface PaidOrderInput {
   deliveryMethod?: 'pickup' | 'shipping' | 'unknown' | null;
   discountCents?: number;
   taxCents?: number;
+  /** Fixed-rate snapshot (0044) — null/0 for legacy Stripe Tax orders. */
+  taxRateBps?: number | null;
+  taxInclusive?: boolean;
   shippingAddress?: ShippingAddress | null;
   currency: string;
   /** Which rail settled it ('stripe' | 'lightning' | 'opennode'). */
@@ -487,13 +493,15 @@ export async function recordPaidOrder(
     // Stripe PaymentIntent. Refund webhooks identify the charge and its payment
     // but not the session, so this is what charge.refunded resolves an order by.
     o.providerPaymentId ?? null,
+    o.taxRateBps ?? null,
+    o.taxInclusive ? 1 : 0,
   ] as const;
   const settlementStatuses = "('active', 'payment_pending', 'expired', 'failed')";
   const insertOrder = o.reservationId
     ? db
         .prepare(
-          `INSERT INTO orders (provider_session_id, public_id, email, amount_total_cents, shipping_cents, shipping_label, shipping_weight_grams, delivery_method, discount_cents, tax_cents, currency, ship_address, status, payment_method, settlement_token, provider_payment_id)
-           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paid', ?, NULL, ?
+          `INSERT INTO orders (provider_session_id, public_id, email, amount_total_cents, shipping_cents, shipping_label, shipping_weight_grams, delivery_method, discount_cents, tax_cents, currency, ship_address, status, payment_method, settlement_token, provider_payment_id, tax_rate_bps, tax_inclusive)
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paid', ?, NULL, ?, ?, ?
             WHERE EXISTS (
               SELECT 1 FROM checkout_reservations
                WHERE public_id = ? AND status IN ${settlementStatuses}
@@ -504,8 +512,8 @@ export async function recordPaidOrder(
         .bind(...orderValues, o.reservationId)
     : db
         .prepare(
-          `INSERT INTO orders (provider_session_id, public_id, email, amount_total_cents, shipping_cents, shipping_label, shipping_weight_grams, delivery_method, discount_cents, tax_cents, currency, ship_address, status, payment_method, settlement_token, provider_payment_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paid', ?, NULL, ?)
+          `INSERT INTO orders (provider_session_id, public_id, email, amount_total_cents, shipping_cents, shipping_label, shipping_weight_grams, delivery_method, discount_cents, tax_cents, currency, ship_address, status, payment_method, settlement_token, provider_payment_id, tax_rate_bps, tax_inclusive)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paid', ?, NULL, ?, ?, ?)
            ON CONFLICT(provider_session_id) DO NOTHING
            RETURNING id`,
         )
@@ -732,6 +740,24 @@ export async function recordPaidOrder(
            ON CONFLICT(order_id, kind) DO NOTHING`,
         )
         .bind(kind, o.providerSessionId, settlementToken),
+    );
+  }
+
+  // Digital deliverables become available the moment payment settles, so their
+  // download notice is recorded in the SAME batch as the order — no separate
+  // trigger to lose. Send time decides whether it applies (customer policy, a
+  // current access token, not fully refunded), so a stale notice is skipped,
+  // never a source of dead links.
+  if (items.some((item) => Boolean(item.fileKey))) {
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO order_notifications (order_id, kind)
+           SELECT id, 'digital-delivery' FROM orders
+            WHERE provider_session_id = ? AND settlement_token = ?
+           ON CONFLICT(order_id, kind) DO NOTHING`,
+        )
+        .bind(o.providerSessionId, settlementToken),
     );
   }
 

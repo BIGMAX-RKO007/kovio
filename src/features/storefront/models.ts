@@ -245,6 +245,8 @@ export interface ProductDetailModel {
   /** Low-stock nudge, already gated: never set for a product with variants. */
   lowStock: boolean;
   digitalDelivery: boolean;
+  /** Tax / import-duty disclosure rendered next to the price. */
+  taxNote: string;
   categories: StorefrontLink[];
   /** More than one image means the gallery renderer; one or none is the single
    *  hero. The distinction is the template's to make. */

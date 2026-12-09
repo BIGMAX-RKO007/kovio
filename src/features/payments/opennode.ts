@@ -11,6 +11,7 @@ import {
   getPendingByHash,
   pendingToPaidOrder,
 } from './lightning/pending';
+import { taxSnapshot, totalWithTax } from './tax';
 import { toMajorUnits } from '../../money';
 
 /**
@@ -49,8 +50,12 @@ export function createOpenNodeProvider(
       // Shipping is charged only when the in-app step already priced it against a
       // submitted address; the hosted OpenNode page cannot collect one.
       const shippingCents = params.selectedShipping?.amountCents ?? 0;
-      const totalCents =
-        params.lineItems.reduce((s, l) => s + l.amountCents * l.quantity, 0) + shippingCents;
+      const tax = taxSnapshot(params.selectedTax);
+      const totalCents = totalWithTax(
+        params.lineItems.reduce((s, l) => s + l.amountCents * l.quantity, 0),
+        shippingCents,
+        tax,
+      );
       const origin = new URL(params.successUrl).origin;
       const publicId = params.metadata?.public_id ?? crypto.randomUUID();
 
@@ -92,6 +97,9 @@ export function createOpenNodeProvider(
         email: params.selectedShipping?.email ?? null,
         itemsJson: params.orderItemsJson ?? null,
         shippingCents,
+        taxCents: tax.taxCents,
+        taxRateBps: tax.taxRateBps,
+        taxInclusive: tax.taxInclusive,
         shippingLabel: params.selectedShipping?.label ?? null,
         shippingWeightGrams: params.selectedShipping?.weightGrams ?? null,
         deliveryMethod: params.selectedShipping?.deliveryMethod ?? null,

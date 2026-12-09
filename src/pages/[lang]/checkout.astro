@@ -34,6 +34,8 @@ import {
 } from '../../features/orders/reservations.ts';
 import { reservationItems } from '../../features/orders/reservationItems.ts';
 import { purgeStockProductCache } from '../../features/cache/purge.ts';
+import { effectiveTax } from '../../features/tax/effective.ts';
+import { totalWithTax, taxSnapshot } from '../../features/payments/tax.ts';
 
 const cfg = getConfig();
 const isPost = Astro.request.method === 'POST';
@@ -198,6 +200,18 @@ const addr = {
   postal: fld('postal') || (prefill?.postal ?? ''),
   country: (fld('country') || prefill?.country || geoDefault || knownCountries[0] || 'US').toUpperCase(),
 };
+// Fixed rates are taxed on goods only; shipping is added by the chosen rate below.
+const tax = effectiveTax(Astro.locals.settings?.taxConfig, {
+  subtotalCents,
+  shippingCents: 0,
+  country: addr.country,
+});
+
+const taxAmount = taxSnapshot({
+  taxCents: tax.quote.taxCents,
+  taxRateBps: tax.quote.rateBps,
+  taxInclusive: tax.quote.inclusive,
+});
 
 let stage: 'address' | 'shipping' = 'address';
 let options: { label: string; amountCents: number; pickup?: boolean }[] = [];
@@ -337,6 +351,11 @@ if (submitted) {
                     address: shippingAddress,
                     email: addr.email,
                   },
+                  selectedTax: {
+                    taxCents: tax.quote.taxCents,
+                    taxRateBps: tax.quote.rateBps,
+                    taxInclusive: tax.quote.inclusive,
+                  },
                 });
                 return Astro.redirect(result.url, 303);
               }
@@ -351,6 +370,9 @@ if (submitted) {
                 shippingLabel: chosen.label,
                 shippingWeightGrams: quote.shipmentWeightGrams,
                 deliveryMethod: chosen.pickup ? 'pickup' : 'shipping',
+                taxCents: tax.quote.taxCents,
+                taxRateBps: tax.quote.rateBps,
+                taxInclusive: tax.quote.inclusive,
                 itemsJson,
                 email: addr.email,
                 shippingAddress,
@@ -404,6 +426,13 @@ const hasErrors = errors.length > 0;
       {t('store.cart.subtotal')} {formatPrice(subtotalCents, currency)} · {lines.length}
       {t(lines.length === 1 ? 'store.cart.item' : 'store.cart.items')}
     </p>
+    {tax.quote.taxCents > 0 && (
+      <p class="mb-2 text-sm text-muted">
+        {tax.quote.inclusive ? t('store.cart.tax_included') : t('store.cart.tax')}{' '}
+        {formatPrice(tax.quote.taxCents, currency)}
+      </p>
+    )}
+    <p class="mb-6 text-xs text-faint">{t('store.cart.tax_note')}</p>
 
     {
       hasErrors && (
@@ -453,7 +482,7 @@ const hasErrors = errors.length > 0;
                 </span>
                 <span class="text-muted">
                   {o.amountCents === 0 ? t('store.checkout.free') : formatPrice(o.amountCents, currency)} · total{' '}
-                  {formatPrice(subtotalCents + o.amountCents, currency)}
+                  {formatPrice(totalWithTax(subtotalCents, o.amountCents, taxAmount), currency)}
                 </span>
               </label>
             ))}
@@ -548,7 +577,7 @@ const hasErrors = errors.length > 0;
                   {rate.label} · {rate.amountCents === 0
                     ? t('store.checkout.free')
                     : formatPrice(rate.amountCents, currency)} · {t('store.cart.total')}{' '}
-                  {formatPrice(subtotalCents + rate.amountCents, currency)}
+                  {formatPrice(totalWithTax(subtotalCents, rate.amountCents, taxAmount), currency)}
                 </option>
               ))}
             </select>

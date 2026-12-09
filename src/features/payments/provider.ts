@@ -49,6 +49,14 @@ export interface CreateCheckoutParams {
   allowPromotionCodes?: boolean;
   /** Compute sales tax / VAT via Stripe Tax (requires Stripe Tax activated). */
   automaticTax?: boolean;
+  /** Non-zero fixed rate for a known destination: bridge via a Stripe TaxRate. */
+  fixedTax?: { rateBps: number; inclusive: boolean };
+  /**
+   * Server-computed tax snapshot for the in-app rails (which cannot collect tax
+   * on a hosted page). `taxInclusive=true` means the tax is part of `lineItems`
+   * totals and must NOT be added again; new columns travel to the order.
+   */
+  selectedTax?: { taxCents: number; taxRateBps: number; taxInclusive: boolean };
   /** When set, collect a shipping address (allowed countries) + offer these rates. */
   shipping?: {
     addressCountries: string[];

@@ -7,19 +7,28 @@ import type { D1Database } from '@cloudflare/workers-types';
 // the order batch) and the wrangler integration gate.
 vi.mock('./index', () => ({ getEmailProvider: vi.fn() }));
 vi.mock('../orders/db', () => ({ getOrder: vi.fn(), listOrderItemsWithImages: vi.fn() }));
-vi.mock('../settings/db', () => ({ getStoreSettings: vi.fn() }));
+vi.mock('../refunds/db', () => ({ listCustomerRefunds: vi.fn(async () => []) }));
+vi.mock('../settings/db', () => ({ getStoreSettings: vi.fn(), getSetting: vi.fn(), setSetting: vi.fn() }));
 vi.mock('./orderConfirmation', () => ({
   orderConfirmationEmail: vi.fn(() => ({ to: 'c@x', subject: 'r', html: '', text: '' })),
   orderNotificationEmail: vi.fn(() => ({ to: 'o@x', subject: 'n', html: '', text: '' })),
+  orderShippedEmail: vi.fn(() => ({ to: 'c@x', subject: 's', html: '', text: '' })),
+  orderRefundedEmail: vi.fn(() => ({ to: 'c@x', subject: 'refund', html: '', text: '' })),
 }));
 vi.mock('../orders/guestAccess.ts', () => ({
   guestOrderUrl: vi.fn(async () => null),
   getGuestAccess: vi.fn(async () => null),
 }));
+vi.mock('./digitalDelivery', () => ({
+  digitalDeliveryEmail: vi.fn(() => ({ to: 'c@x', subject: 'd', html: '', text: '' })),
+}));
 
 import { deliverOrderNotifications } from './outbox';
 import { getEmailProvider } from './index';
 import { getOrder, listOrderItemsWithImages } from '../orders/db';
+import { listCustomerRefunds } from '../refunds/db';
+import { orderRefundedEmail } from './orderConfirmation';
+import { digitalDeliveryEmail } from './digitalDelivery';
 import { getGuestAccess } from '../orders/guestAccess.ts';
 
 interface Row {
@@ -317,6 +326,128 @@ describe('deliverOrderNotifications', () => {
     const rows: Row[] = [
       { order_id: 7, kind: 'guest-link-reissue:1', state: 'pending', attempts: 0, lease_expires_at: null, last_error: null },
     ];
+    await deliverOrderNotifications(fakeDb(rows), 7, 'https://x', SETTINGS);
+    expect(rows[0].state).toBe('skipped');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  const refundRow = (id: number, amountCents: number) =>
+    ({
+      id,
+      order_id: 7,
+      public_id: `rfnd_${id}`,
+      kind: 'provider_sync',
+      status: 'succeeded',
+      amount_cents: amountCents,
+      created_at: '',
+    }) as never;
+
+  const refundRows = (...kinds: string[]): Row[] =>
+    kinds.map((kind) => ({
+      order_id: 7,
+      kind,
+      state: 'pending',
+      attempts: 0,
+      lease_expires_at: null,
+      last_error: null,
+    }));
+
+  it('delivers a versioned refund notice with its own idempotency key', async () => {
+    vi.mocked(listCustomerRefunds).mockResolvedValue([refundRow(1, 2500)]);
+    const rows = refundRows('order-refunded:1');
+    await deliverOrderNotifications(fakeDb(rows), 7, 'https://x', SETTINGS);
+    expect(rows[0].state).toBe('sent');
+    expect(send).toHaveBeenCalledTimes(1);
+    // Versioned kind — a second partial refund can never collide with this key.
+    expect(send.mock.calls[0][0].idempotencyKey).toBe(`order-refunded:1/${PUBLIC_ID}`);
+  });
+
+  it('reads the delta and running total from each refund generation', async () => {
+    vi.mocked(listCustomerRefunds).mockResolvedValue([
+      refundRow(1, 2500),
+      refundRow(2, 2000),
+    ]);
+    const rows = refundRows('order-refunded:1', 'order-refunded:2');
+    await deliverOrderNotifications(fakeDb(rows), 7, 'https://x', SETTINGS);
+    expect(rows.map((r) => r.state)).toEqual(['sent', 'sent']);
+    expect(send.mock.calls.map(([m]) => m.idempotencyKey)).toEqual([
+      `order-refunded:1/${PUBLIC_ID}`,
+      `order-refunded:2/${PUBLIC_ID}`,
+    ]);
+    // Generation 1 refunded 2500 of 2500 so far; generation 2 refunded 2000
+    // of 4500 overall — each notice describes its own event.
+    const calls = vi.mocked(orderRefundedEmail).mock.calls;
+    expect(calls.map((c) => [c[1], c[2]])).toEqual([
+      [2500, 2500],
+      [2000, 4500],
+    ]);
+  });
+
+  it('retries a failed refund notice through the shared outbox retry path', async () => {
+    vi.mocked(listCustomerRefunds).mockResolvedValue([refundRow(1, 2500)]);
+    send.mockRejectedValueOnce(new Error('ESP down'));
+    const rows = refundRows('order-refunded:1');
+    const db = fakeDb(rows);
+    await deliverOrderNotifications(db, 7, 'https://x', SETTINGS);
+    expect(rows[0]).toMatchObject({ state: 'pending', attempts: 1, last_error: 'ESP down' });
+    await deliverOrderNotifications(db, 7, 'https://x', SETTINGS);
+    expect(rows[0]).toMatchObject({ state: 'sent', attempts: 2 });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('skips a refund notice for demo orders, which never took money', async () => {
+    vi.mocked(getOrder).mockResolvedValue({ ...ORDER, payment_method: 'demo' } as never);
+    vi.mocked(listCustomerRefunds).mockResolvedValue([refundRow(1, 2500)]);
+    const rows = refundRows('order-refunded:1');
+    await deliverOrderNotifications(fakeDb(rows), 7, 'https://x', SETTINGS);
+    expect(rows[0].state).toBe('skipped');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('parks a refund notice whose ledger entry is missing', async () => {
+    vi.mocked(listCustomerRefunds).mockResolvedValue([]);
+    const rows = refundRows('order-refunded:9');
+    await deliverOrderNotifications(fakeDb(rows), 7, 'https://x', SETTINGS);
+    expect(rows[0]).toMatchObject({ state: 'dead', last_error: 'Refund ledger entry not found' });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  const digitalOrder = (refundedCents: number) =>
+    ({ ...ORDER, amount_total_cents: 10000, refunded_cents: refundedCents }) as never;
+  const digitalItems = [
+    { name: 'Guide', file_key: 'dl/guide.pdf', public_id: 'itm_0abcdefghj' },
+    { name: 'T-shirt', file_key: null, public_id: 'itm_1abcdefghj' },
+  ];
+  const digitalToken = 'otk_zZ11abCDefGHijKLmnpQ';
+
+  it('delivers a digital notice with tokenized download links only', async () => {
+    vi.mocked(getOrder).mockResolvedValue(digitalOrder(0));
+    vi.mocked(getGuestAccess).mockResolvedValue({ access_token: digitalToken } as never);
+    vi.mocked(listOrderItemsWithImages).mockResolvedValue(digitalItems as never);
+    const rows = refundRows('digital-delivery');
+    await deliverOrderNotifications(fakeDb(rows), 7, 'https://x', SETTINGS);
+    expect(rows[0].state).toBe('sent');
+    expect(send.mock.calls[0][0].idempotencyKey).toBe(`digital-delivery/${PUBLIC_ID}`);
+    expect(vi.mocked(digitalDeliveryEmail).mock.calls[0][2]).toEqual([
+      { name: 'Guide', url: `https://x/order/${digitalToken}/download/itm_0abcdefghj` },
+    ]);
+  });
+
+  it('skips a digital notice once the order is fully refunded', async () => {
+    vi.mocked(getOrder).mockResolvedValue(digitalOrder(10000));
+    vi.mocked(getGuestAccess).mockResolvedValue({ access_token: digitalToken } as never);
+    vi.mocked(listOrderItemsWithImages).mockResolvedValue(digitalItems as never);
+    const rows = refundRows('digital-delivery');
+    await deliverOrderNotifications(fakeDb(rows), 7, 'https://x', SETTINGS);
+    expect(rows[0].state).toBe('skipped');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('skips a digital notice when no current access token can address the file', async () => {
+    vi.mocked(getOrder).mockResolvedValue(digitalOrder(0));
+    vi.mocked(getGuestAccess).mockResolvedValue(null);
+    vi.mocked(listOrderItemsWithImages).mockResolvedValue(digitalItems as never);
+    const rows = refundRows('digital-delivery');
     await deliverOrderNotifications(fakeDb(rows), 7, 'https://x', SETTINGS);
     expect(rows[0].state).toBe('skipped');
     expect(send).not.toHaveBeenCalled();

@@ -160,6 +160,7 @@ const shopHref = localizedPath(locale, catalogPath(Astro.locals.settings?.homePa
               <span class="text-xs uppercase tracking-widest text-muted">{t('store.cart.subtotal')}</span>
               <span class="text-lg tabular-nums">{formatPrice(subtotalCents)}</span>
             </div>
+            <p class="mt-2 text-xs text-faint">{t('store.cart.tax_note')}</p>
 
             {methods.length === 0 ? (
               <p class="mt-4 rounded-lg border border-dashed border-line px-5 py-4 text-center text-sm text-muted">{t('store.cart.checkout_unavailable')}

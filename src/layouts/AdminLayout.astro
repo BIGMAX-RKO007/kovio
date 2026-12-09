@@ -19,6 +19,7 @@ type Section =
   | 'pages'
   | 'navigation'
   | 'shipping'
+  | 'tax'
   | 'apiKeys'
   | 'settings';
 
@@ -43,6 +44,9 @@ const pageTitle = title ? `${title} — ${storeName} admin` : `${storeName} admi
 // out that they cannot take orders. Resolution is already loaded for this request,
 // so this costs no query.
 const shippingIssue = shippingFor(Astro.locals.settings).issue;
+const taxIssue = Astro.locals.settings?.taxConfig.status === 'invalid'
+  ? Astro.locals.settings.taxConfig.error
+  : null;
 const inventoryExceptionCount = await countUnresolvedInventoryExceptions(env.DB);
 
 const nav: { key: Section; label: string; href: string }[] = [
@@ -54,6 +58,7 @@ const nav: { key: Section; label: string; href: string }[] = [
   { key: 'pages', label: 'Pages', href: '/admin/pages' },
   { key: 'navigation', label: 'Navigation', href: '/admin/navigation' },
   { key: 'shipping', label: 'Shipping', href: '/admin/shipping' },
+  { key: 'tax', label: 'Tax', href: '/admin/tax' },
   { key: 'media', label: 'Media', href: '/admin/media' },
   { key: 'apiKeys', label: 'API Keys', href: '/admin/api-keys' },
   { key: 'settings', label: 'Settings', href: '/admin/settings' },
@@ -176,6 +181,20 @@ const currentLabel = nav.find((n) => n.key === active)?.label ?? 'Menu';
               <span>
                 <strong class="font-semibold">Shipping checkout is blocked by invalid configuration:</strong>{' '}
                 {shippingIssue.reason}
+              </span>
+              <span aria-hidden="true">&rarr;</span>
+            </a>
+          )
+        }
+        {
+          taxIssue && (
+            <a
+              href="/admin/tax"
+              class="mb-6 flex items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800 transition hover:border-amber-500"
+            >
+              <span>
+                <strong class="font-semibold">Fixed tax rates are inactive (0%):</strong>{' '}
+                {taxIssue} Rebuild the configuration to resume them.
               </span>
               <span aria-hidden="true">&rarr;</span>
             </a>

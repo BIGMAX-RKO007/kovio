@@ -41,7 +41,7 @@ import {
   openReviewIfOverRefunded,
   getRefundByPublicId,
 } from '../../../../features/refunds/db';
-import { sendRefundNotice } from '../../../../features/refunds/notify';
+import { queueRefundNotice } from '../../../../features/refunds/notify';
 import { getEmailProvider } from '../../../../features/email';
 import { reissueGuestAccess } from '../../../../features/orders/guestAccess.ts';
 import { deliverOrderNotifications } from '../../../../features/email/outbox';
@@ -84,6 +84,18 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
   const admin = String(form.get('_admin') ?? '') || null;
   const note = String(form.get('note') ?? '').trim() || null;
   const reason = String(form.get('reason') ?? '').trim() || null;
+
+  // A queued refund row is delivered on the action that created it; waiting for
+  // the sweep would delay a real customer notice by at least 120s. The claim
+  // keeps a concurrent sweep from double-sending, and a failure leaves the row
+  // pending for the sweep/cron retry.
+  const deliverRefundNotice = async (orderId: number) => {
+    try {
+      await deliverOrderNotifications(env.DB, orderId, new URL(request.url).origin);
+    } catch (err) {
+      console.error('Refund notice delivery failed:', err);
+    }
+  };
 
   if (action === 'resolve_inventory_exception') {
     const exceptionId = parsePublicId(form.get('exception_id'), 'inventoryException');
@@ -183,11 +195,12 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
       reason: reason ?? 'Full refund issued from minshop',
       createdBy: admin,
     });
-    // Precisely because that webhook is a no-op, it will not mail the customer
+    // Precisely because that webhook is a no-op, it will not queue a notice
     // either — so this path has to. Whichever of the two recognises the money
-    // first sends exactly one notice.
+    // first queues exactly one notice.
     if (synced.ok && synced.advanced) {
-      await sendRefundNotice(id, synced.deltaCents, new URL(request.url).origin);
+      await queueRefundNotice(env.DB, synced.refund);
+      await deliverRefundNotice(id);
     }
     return back;
   }
@@ -225,8 +238,10 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
       if (result.reason === 'invalid_amount') return fail('Enter a refund amount above zero.');
       return fail('This order cannot be refunded.');
     }
-    // sendRefundNotice applies the demo rule itself, so demo orders stay silent.
-    await sendRefundNotice(id, amount, new URL(request.url).origin);
+    // Demo orders stay silent because the outbox deliverer applies the same
+    // customer-email policy as every other notification.
+    await queueRefundNotice(env.DB, result.refund);
+    await deliverRefundNotice(id);
     return back;
   }
 
@@ -260,7 +275,8 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
     // without this the conflict would be absorbed silently — the webhook path
     // has always checked, and this path must too.
     const conflict = await openReviewIfOverRefunded(env.DB, id);
-    await sendRefundNotice(id, result.deltaCents, new URL(request.url).origin);
+    await queueRefundNotice(env.DB, result.refund);
+    await deliverRefundNotice(id);
     if (conflict) {
       return fail(
         'Recorded, but the provider total plus refunds recorded here now exceeds the order total. Review the refunds on this order.',

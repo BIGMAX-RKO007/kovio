@@ -1,47 +1,22 @@
-import { env } from 'cloudflare:workers';
-import { getOrder } from '../orders/db';
-import { getEmailProvider } from '../email';
-import { orderRefundedEmail } from '../email/orderConfirmation';
-import { guestOrderUrl } from '../orders/guestAccess.ts';
-import { shouldSendCustomerOrderEmail } from '../email/orderPolicy';
-import { getConfig } from '../../config';
-import { getSetting } from '../settings/db';
+import type { D1Database } from '@cloudflare/workers-types';
+import type { Refund } from './db';
+import { queueNotification, refundNotificationKind } from '../email/outboxStore';
 
 /**
- * Tell the customer about a refund we just recognised.
+ * Queue the customer refund notice into the outbox as the versioned
+ * `order-refunded:<generation>` notification.
  *
- * Shared by every path that can advance a refund total — the provider webhook,
- * the admin actions, and the reconciliation retry — because "who sends the
- * email" is precisely the thing that goes wrong when each path keeps its own
- * copy: a minshop-initiated refund whose webhook is a deliberate no-op, or a
- * retry that finally applies a refund, must still mail exactly once.
+ * Unified with the outbox in P6 — the provider webhook, the admin actions, and
+ * the reconciliation retry all funnel through here, so "who sends the email" is
+ * decided once: the deliverer. The direct-send predecessor kept its own copy per
+ * path; the outbox claim/mark/retry machinery now owns the refund notice exactly
+ * like the order emails.
  *
- * Rules, in one place:
- *  - Only when the total actually ADVANCED, and only for that delta — so a
- *    replay (which advances nothing) is silent and successive partials read as
- *    distinct amounts rather than one growing number.
- *  - Never for demo orders; they never took money.
- *  - A send failure is logged, never propagated: the accounting has committed
- *    and must not be unwound by a mail problem.
+ * The generation is the refund's ledger id (AUTOINCREMENT, unique per store),
+ * not a count of prior refunds: two partial refunds applied concurrently cannot
+ * collide on the same outbox row. Only called when a refund actually ADVANCED
+ * the total, so a replay or a void never queues a row.
  */
-export async function sendRefundNotice(
-  orderId: number,
-  deltaCents: number,
-  origin: string,
-): Promise<void> {
-  if (deltaCents <= 0) return;
-  const order = await getOrder(env.DB, orderId);
-  if (!order?.email) return;
-  if (!shouldSendCustomerOrderEmail(order.payment_method)) return;
-  const emailer = await getEmailProvider();
-  if (!emailer) return;
-  try {
-    const storeName = (await getSetting(env.DB, 'store_name')) || getConfig().storeName;
-    await emailer.send(
-      orderRefundedEmail(order, deltaCents, order.refunded_cents, storeName,
-        await guestOrderUrl(env.DB, order.public_id, origin)),
-    );
-  } catch (err) {
-    console.error('Refund email failed:', err);
-  }
+export async function queueRefundNotice(db: D1Database, refund: Refund): Promise<void> {
+  await queueNotification(db, refund.order_id, refundNotificationKind(refund.id));
 }

@@ -9,7 +9,12 @@ import type { D1Database } from '@cloudflare/workers-types';
  * ordering pass unnoticed.
  */
 
-export const NOTIFICATION_KINDS = ['customer-receipt', 'owner-notification', 'order-shipped'] as const;
+export const NOTIFICATION_KINDS = [
+  'customer-receipt',
+  'owner-notification',
+  'order-shipped',
+  'digital-delivery',
+] as const;
 
 /**
  * Versioned-kind family for guest-link reissue (see the public-ID plan): each
@@ -21,7 +26,20 @@ export const NOTIFICATION_KINDS = ['customer-receipt', 'owner-notification', 'or
 export const GUEST_LINK_REISSUE_PREFIX = 'guest-link-reissue:';
 export type GuestLinkReissueKind = `${typeof GUEST_LINK_REISSUE_PREFIX}${number}`;
 
-export type NotificationKind = (typeof NOTIFICATION_KINDS)[number] | GuestLinkReissueKind;
+/**
+ * Versioned-kind family for order refunds (P6): each refund that actually
+ * advanced the refunded total queues `order-refunded:<generation>` so a repeat
+ * (partial) refund gets its own row + idempotency key instead of colliding with
+ * the first. The generation is the refund's AUTOINCREMENT ledger id (unique even
+ * under concurrent applies); the prefix-based check mirrors guest-link reissue.
+ */
+export const REFUND_NOTIFICATION_PREFIX = 'order-refunded:';
+export type RefundNotificationKind = `${typeof REFUND_NOTIFICATION_PREFIX}${number}`;
+
+export type NotificationKind =
+  | (typeof NOTIFICATION_KINDS)[number]
+  | GuestLinkReissueKind
+  | RefundNotificationKind;
 
 export function isGuestLinkReissueKind(kind: string): kind is GuestLinkReissueKind {
   return kind.startsWith(GUEST_LINK_REISSUE_PREFIX) && reissueGeneration(kind) !== null;
@@ -37,6 +55,23 @@ export function reissueGeneration(kind: string): number | null {
 
 export function guestLinkReissueKind(generation: number): GuestLinkReissueKind {
   return `${GUEST_LINK_REISSUE_PREFIX}${generation}`;
+}
+
+/** The <generation> (refund ledger id) an order-refunded kind carries, or null when malformed. */
+export function refundNotificationGeneration(kind: string): number | null {
+  if (!kind.startsWith(REFUND_NOTIFICATION_PREFIX)) return null;
+  const raw = kind.slice(REFUND_NOTIFICATION_PREFIX.length);
+  const n = Number(raw);
+  return /^\d+$/.test(raw) && Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+export function isRefundNotificationKind(kind: string): kind is RefundNotificationKind {
+  return kind.startsWith(REFUND_NOTIFICATION_PREFIX) && refundNotificationGeneration(kind) !== null;
+}
+
+/** The <generation> (refund ledger id) for an order-refunded notification. */
+export function refundNotificationKind(generation: number): RefundNotificationKind {
+  return `${REFUND_NOTIFICATION_PREFIX}${generation}`;
 }
 
 /**

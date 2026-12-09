@@ -40,8 +40,14 @@ export const GET: APIRoute = async ({ url }) => {
     o.email ?? '',
     o.status,
     o.fulfillment_status,
-    // subtotal = total − shipping − tax + discount
-    money(o.amount_total_cents - o.shipping_cents - o.tax_cents + o.discount_cents, o.currency),
+    // Inclusive tax is part of the total; exclusive tax was added on top.
+    money(
+      o.amount_total_cents -
+        o.shipping_cents -
+        (o.tax_inclusive === 1 ? 0 : o.tax_cents) +
+        o.discount_cents,
+      o.currency,
+    ),
     money(o.shipping_cents, o.currency),
     money(o.discount_cents, o.currency),
     money(o.tax_cents, o.currency),

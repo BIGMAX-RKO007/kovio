@@ -1,4 +1,5 @@
 import Stripe from 'stripe';
+import type { D1Database } from '@cloudflare/workers-types';
 import type {
   PaymentProvider,
   CreateCheckoutParams,
@@ -7,6 +8,17 @@ import type {
 } from './provider';
 import { STRIPE_CHECKOUT_TTL_SECONDS } from './provider';
 import { stripeAllowedCountries } from './stripeCountries.ts';
+import { getOrCreateTaxRate } from './stripeTaxRates.ts';
+
+/** Stripe reports a deleted TaxRate id as a resource_missing error. */
+function isStaleTaxRate(err: unknown): boolean {
+  const obj = err && typeof err === 'object' ? (err as { code?: unknown; message?: unknown }) : null;
+  const code = obj?.code != null ? String(obj.code) : '';
+  const message = obj?.message != null
+    ? String(obj.message)
+    : err instanceof Error ? err.message : String(err);
+  return code === 'resource_missing' && /tax.?rate/i.test(message);
+}
 
 /**
  * The delivery mode a chosen Stripe rate encodes. Session creation stamps every
@@ -44,6 +56,7 @@ type ShippingDetails = {
 export function createStripeProvider(
   secretKey: string,
   webhookSecret: string,
+  db?: D1Database,
 ): PaymentProvider {
   const stripe = new Stripe(secretKey, {
     httpClient: Stripe.createFetchHttpClient(),
@@ -51,7 +64,16 @@ export function createStripeProvider(
 
   return {
     async createCheckout(params: CreateCheckoutParams): Promise<CheckoutResult> {
-      const session = await stripe.checkout.sessions.create({
+      // A non-zero fixed rate replaces Stripe Tax for this session: one TaxRate
+      // for every line, never both systems on the same lines (P7 D2/D3).
+      const fixed = params.fixedTax;
+      if (fixed && !db) throw new Error('Stripe fixed tax needs a database for the TaxRate cache.');
+      let taxRateId: string | null = null;
+      if (fixed && db) {
+        taxRateId = await getOrCreateTaxRate(stripe, db, secretKey, fixed);
+      }
+
+      const buildSession = (rateId: string | null): Stripe.Checkout.SessionCreateParams => ({
         mode: 'payment',
         // Keep the hosted session within the inventory reservation window.
         expires_at: Math.floor(Date.now() / 1000) + STRIPE_CHECKOUT_TTL_SECONDS,
@@ -59,15 +81,18 @@ export function createStripeProvider(
           price_data: {
             currency: li.currency,
             unit_amount: li.amountCents,
-            // Stripe Tax requires a tax_behavior on inline prices; 'exclusive' =
-            // tax added on top of the listed price (typical for US).
-            ...(params.automaticTax && { tax_behavior: 'exclusive' as const }),
+            // Stripe needs a tax_behavior for inline prices: 'inclusive' keeps the
+            // charged total unchanged, 'exclusive' adds tax on top of the price.
+            ...(rateId
+              ? { tax_behavior: fixed!.inclusive ? ('inclusive' as const) : ('exclusive' as const) }
+              : params.automaticTax && { tax_behavior: 'exclusive' as const }),
             product_data: {
               name: li.name,
               ...(li.imageUrl && { images: [li.imageUrl] }),
             },
           },
           quantity: li.quantity,
+          ...(rateId && { tax_rates: [rateId] }),
         })),
         success_url: params.successUrl,
         cancel_url: params.cancelUrl,
@@ -107,9 +132,18 @@ export function createStripeProvider(
           })),
         }),
       });
-      if (!session.url) {
-        throw new Error('Stripe did not return a checkout URL');
+
+      let session: Stripe.Checkout.Session;
+      try {
+        session = await stripe.checkout.sessions.create(buildSession(taxRateId));
+      } catch (err) {
+        // A cached TaxRate id can be deleted in Stripe. Rebuild ONCE, then fail
+        // closed — a second failure must never silently produce a no-tax session.
+        if (!fixed || !db || !taxRateId || !isStaleTaxRate(err)) throw err;
+        taxRateId = await getOrCreateTaxRate(stripe, db, secretKey, fixed, true);
+        session = await stripe.checkout.sessions.create(buildSession(taxRateId));
       }
+      if (!session.url) throw new Error('Stripe did not return a checkout URL');
       return { url: session.url };
     },
 
@@ -215,6 +249,13 @@ export function createStripeProvider(
         const discountCents = session.total_details?.amount_discount ?? 0;
         // Sales tax / VAT computed by Stripe Tax (0 when off/none).
         const taxCents = session.total_details?.amount_tax ?? 0;
+        // Fixed-rate tax mode travels in session metadata: the webhook has no
+        // cart context, so without it an inclusive card order would be stored
+        // as an extra tax line (false mismatch, wrong CSV, wrong receipt).
+        const taxInclusive = session.metadata?.tax_inclusive === '1';
+        const rateRaw = session.metadata?.tax_rate_bps;
+        const taxRateBps =
+          rateRaw != null && /^\d+$/.test(rateRaw) ? Number(rateRaw) : null;
         const sd: ShippingDetails =
           (
             session as unknown as {
@@ -256,6 +297,8 @@ export function createStripeProvider(
             deliveryMethod,
             discountCents,
             taxCents,
+            taxRateBps,
+            taxInclusive,
             shippingAddress,
             currency: session.currency ?? 'usd',
             items,

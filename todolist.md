@@ -83,12 +83,20 @@
 | **P3** | API Keys | 🟢 | 3 天 | 简单表 + 中间件 | ✅ 已提交部署并完成线上迁移（2026-12-06）：commit `ebc0b76`，远程 D1 已应用 `0043`；未授权访问 service API 返回 401
 | **P4** | **Guest Checkout（核心）** | 🟢 | — | 游客免注册，按“选规格 → 填海外收货地址 → 调起支付”验收，整条链路不超过 3 步 | 🟢 已提交并部署（2026-12-07）：站内轨道默认直达地址页并内嵌运费选择，2 步调起支付（Stripe 保持 3 步）；生产当前仅 demo 轨道，配置真实支付密钥后即按默认轨道直达 |
 | **P5** | **Sales Channel / Region（核心极简版）** | 🟠 | — | 日本、美国、欧洲、东南亚等国家/洲可有不同运费；支持配送区、运费模板与满额包邮，不做多站点/多仓 | 🟡 完整方案已批准并写入 `p5-plan.md`；阶段 A–C 已完成（2026-12-07）：洲级快捷目的地展开 + Admin 接入 + 回归测试；阶段 D 核查完成（结账/Stripe 缺口未发现，回归与 targeted 门禁全绿）；阶段 E 买家侧浏览器验收完成（加购→报价→国家切换→运费选择），阶段交付结论：五阶段执行闭环成立；Stripe 托管页 test mode / 浏览器实拍项由单测覆盖 |
-| **P6** | **Notification / Email（核心刚需）** | 🟠 | — | 订单、支付、发货、退款与数字下载通知必须可靠；需要真实 ESP 投递、模板与失败重试闭环 | 🟡 有订单通知 / outbox 基础；真实投递配置与端到端验收待做 |
-| **P7** | **Tax Module（核心轻量版）** | 🟢 | — | 按国家配置固定税率与是否含税；商品页可明确标注 “Prices exclude import duties/taxes”；数字商品可选 Stripe Tax / Paddle 外包合规 | ⬜ 核心待做；不自建复杂全球税法引擎 |
+| **P6** | **Notification / Email（核心刚需）** | 🟠 | — | 订单、支付、发货、退款与数字下载通知必须可靠；需要真实 ESP 投递、模板与失败重试闭环 | 🟡 代码侧已实现（2026-12-08）：provider Fail-Fast + 退款统一并入 Outbox（`order-refunded:<gen>`）+ 数字交付通知（`digital-delivery`，Token 下载链接）；待 ESP 选型/配置与线上端到端发送验收（选型要点见本节后附注） |
+| **P7** | **Tax Module（核心轻量版）** | 🟢 | — | 按国家配置固定税率与是否含税；商品页可明确标注 “Prices exclude import duties/taxes”；数字商品可选 Stripe Tax / Paddle 外包合规 | 🟡 代码侧已实施，§10 第一次审批建议已修复并复审通过（2026-12-09）：固定税率文档 + Admin 税务页（含 Preview）+ 三轨道同口径 + Stripe TaxRate 桥接（含税快照经 metadata 回落库）+ 订单/CSV/邮件/展示贯通 + 迁移 0044；Vitest 1042/1042、`astro check` 0、build 通过；待 Stripe 沙箱 T08b/T08c 实发、远程迁移与提交部署（另行确认） |
 | **P8** | Inventory（单仓） | 🟢 | 已覆盖 | 单仓基础库存 + checkout reservation 即可 | ✅ 当前范围已满足；多级库存、多仓与库存转移不做 |
 | **P9** | Pricing（基础） | 🟢 | 已覆盖 | 基础价 + P2 多币种展示；统一 USD 结算可先满足跨境销售 | ✅ 当前范围已覆盖；PriceSet、Tier 与客户专属价不做 |
 | **P10** | Admin RBAC（单管理员） | 🟢 | 已覆盖 | 一人店只需要单管理员入口 | ✅ 沿用现有密码 / Cloudflare Access；多管理员与角色矩阵不做 |
 | 暂停 | Promotion Engine | 🟠 | — | 保留现有单一 promo code，暂不支持满减、买赠、品类限定等规则组合 | ⬜ 暂缓，不进入近期排期 |
+
+> **P6 待办附注（2026-12-08，稍后讨论）— ESP 选型与 Cloudflare Email Sending**
+> - 有 Cloudflare 域名邮箱（Email Routing＝收信转发）≠ 可发信；发信需在同域名另行 onboard **Email Sending**。
+> - Cloudflare 方案：Dashboard → Compute → Email Service → Email Sending → Onboard Domain（自动加 SPF/DKIM/DMARC，DNS 5–15 分钟生效）；或在 Cloudflare DNS 托管的域名上执行 `npx wrangler email sending enable <domain>` / `dns get`。
+> - 绑定必须**同时**加到 `wrangler.jsonc` 和 `wrangler.template.jsonc`：`"send_email": [{ "name": "EMAIL" }]`；后者会被 `scripts/provision-cf.sh` 渲染覆盖，漏改则部署后绑定消失。本地真发可临时加 `"remote": true`，测完移除。
+> - 套餐限制：Workers Free 只能发往账户内已验证的 Destination Addresses（Dashboard → Email Service → Email Routing → Destination Addresses，邮件验证）；发往真实顾客需 Workers Paid（含 3,000 封/月，超出 $0.35/千封）。免费方案可改用 Resend（Admin → Settings → Email 填 API key）。
+> - Admin → Settings → Email：开启 + provider 选 `cloudflare`（无需 Resend key）+ `email_from` 必须是 onboard 域名下的地址（如 `orders@<domain>`）。两条 provider 路径代码均已就绪，切换无需改代码。
+> - 验收顺序：先发已验证自有邮箱 → 真实订单/退款/数字交付触发 outbox 直至 `state='sent'` → 升级 Paid 后发真实顾客。
 
 ---
 

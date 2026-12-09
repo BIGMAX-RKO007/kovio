@@ -95,6 +95,7 @@ const detail = (overrides: Partial<ProductDetailModel> = {}): ProductDetailModel
   soldOut: false,
   lowStock: false,
   digitalDelivery: false,
+  taxNote: 'Prices may exclude import duties and taxes.',
   categories: [{ text: 'Apparel', href: '/categories/apparel' }],
   images: [],
   heroImage: { ...image('/images/tee.jpg'), priority: true },

@@ -18,6 +18,7 @@ import {
 import { requirePublicId } from '../catalog/serialize';
 import { buildProductCard } from './productCard';
 import { localizedPath } from '../../i18n/url';
+import { createTranslator } from '../../i18n/ui.ts';
 import { listTranslations, applyTranslations, translatableFields } from '../translations';
 import type { Locale } from '../../i18n/config';
 import type {
@@ -281,6 +282,7 @@ export async function loadProductDetail(
       // count means nothing when the variant is the inventory unit.
       lowStock: !hasVariants && state === 'low',
       digitalDelivery: Boolean(product.file_key),
+      taxNote: createTranslator(options.locale)('store.cart.tax_note'),
       categories: localizedCategories.map((category) => ({
         text: category.name,
         href: localizedPath(options.locale, `/categories/${category.slug}`),

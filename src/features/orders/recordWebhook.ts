@@ -3,7 +3,7 @@ import type { WebhookResult } from '../payments/provider';
 import { recordPaidOrder, getOrderByProviderSessionId } from './db';
 import { deliverOrderNotifications, sweepStaleNotifications } from '../email/outbox';
 import { persistRefundEvent, applyRefundEvent } from '../refunds/sync';
-import { sendRefundNotice } from '../refunds/notify';
+import { queueRefundNotice } from '../refunds/notify';
 import { getPaymentProvider, type PaymentMethod } from '../payments';
 import type { StoreSettings } from '../settings/db';
 import {
@@ -79,7 +79,11 @@ export async function recordPaidWebhookOrder(
       findSessionIdForPayment,
     });
     if (outcome.status === 'processed') {
-      await sendRefundNotice(outcome.orderId, outcome.deltaCents, origin);
+      await queueRefundNotice(env.DB, outcome.refund);
+      // The refund webhook returns before the order branch, so it must deliver
+      // its own row — waiting for the sweep would delay a real refund notice
+      // by at least the sweep's 120s minimum age.
+      await deliverOrderNotifications(env.DB, outcome.orderId, origin, settings);
     }
     return;
   }

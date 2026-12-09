@@ -7,7 +7,9 @@ import {
   markNotificationFailed as markFailed,
   listUndeliveredKinds,
   isGuestLinkReissueKind,
+  isRefundNotificationKind,
   reissueGeneration,
+  refundNotificationGeneration,
   type NotificationKind,
 } from './outboxStore';
 
@@ -15,8 +17,15 @@ export { NOTIFICATION_KINDS, type NotificationKind } from './outboxStore';
 import { getConfig } from '../../config';
 import { getSetting, setSetting, getStoreSettings, type StoreSettings } from '../settings/db';
 import { getOrder, listOrderItemsWithImages } from '../orders/db';
+import { listCustomerRefunds } from '../refunds/db';
 import { getEmailProvider } from './index';
-import { orderConfirmationEmail, orderNotificationEmail, orderShippedEmail } from './orderConfirmation';
+import {
+  orderConfirmationEmail,
+  orderNotificationEmail,
+  orderShippedEmail,
+  orderRefundedEmail,
+} from './orderConfirmation';
+import { digitalDeliveryEmail } from './digitalDelivery';
 import { guestLinkReissueEmail } from './guestLinkReissue';
 import { guestOrderUrl, getGuestAccess, sweepAbandonedGuestAccess } from '../orders/guestAccess.ts';
 import { shouldSendCustomerOrderEmail } from './orderPolicy';
@@ -86,11 +95,14 @@ export async function deliverOrderNotifications(
 
   // The order's own undelivered rows, not the fixed kind list: reissue rows
   // carry versioned kinds (guest-link-reissue:<generation>) that a fixed list
-  // could never enumerate. The claim below still gates every one of them.
+  // could never enumerate, and refunds carry their own versioned family
+  // (order-refunded:<generation>) for one-notice-per-applied-refund.
   const undelivered = await listUndeliveredKinds(db, orderId);
   const kinds = undelivered.filter(
     (k): k is NotificationKind =>
-      (NOTIFICATION_KINDS as readonly string[]).includes(k) || isGuestLinkReissueKind(k),
+      (NOTIFICATION_KINDS as readonly string[]).includes(k) ||
+      isGuestLinkReissueKind(k) ||
+      isRefundNotificationKind(k),
   );
 
   for (const kind of kinds) {
@@ -157,6 +169,82 @@ export async function deliverOrderNotifications(
           continue;
         }
         const msg = orderShippedEmail(order, storeName, await guestOrderUrl(db, order.public_id, origin));
+        await emailer.send({ ...msg, idempotencyKey: `${kind}/${order.public_id ?? orderId}` });
+        await markSent(db, orderId, kind, attempts);
+        continue;
+      }
+
+      // Refund notice: queued when a refund actually advanced the order (the
+      // callers queue only on an applied refund, so replays — which advance
+      // nothing — never queue). Versioned kind `order-refunded:<generation>`:
+      // the generation is the refund's ledger id (AUTOINCREMENT, unique per
+      // store — it can skip numbers), so concurrent partial refunds can never
+      // collide and each gets its own row, idempotency key and retry budget.
+      if (isRefundNotificationKind(kind)) {
+        const applicable = Boolean(order.email) && shouldSendCustomerOrderEmail(order.payment_method);
+        if (!applicable) {
+          // Demo orders never took money and never contact the customer; a
+          // missing email on a real order simply has nobody to tell.
+          await markSkipped(db, orderId, kind, attempts);
+          continue;
+        }
+        const generation = refundNotificationGeneration(kind)!;
+        const refunds = await listCustomerRefunds(db, orderId);
+        // The generation is the refund's ledger id, so concurrent partials can
+        // never mint the same outbox row. The row's position also gives us the
+        // running total up to and including this refund.
+        const position = refunds.findIndex((r) => r.id === generation);
+        const refund = position >= 0 ? refunds[position] : null;
+        if (!refund) {
+          await markFailed(db, orderId, kind, attempts, 'Refund ledger entry not found', true);
+          continue;
+        }
+        // The running total is "as of this refund", not the order's CURRENT
+        // total: a delayed notice must not claim money refunded later by an
+        // event it never knew about.
+        const cumulative = refunds
+          .slice(0, position + 1)
+          .reduce((sum, r) => sum + r.amount_cents, 0);
+        const msg = orderRefundedEmail(
+          order,
+          refund.amount_cents,
+          cumulative,
+          storeName,
+          await guestOrderUrl(db, order.public_id, origin),
+        );
+        await emailer.send({ ...msg, idempotencyKey: `${kind}/${order.public_id ?? orderId}` });
+        await markSent(db, orderId, kind, attempts);
+        continue;
+      }
+
+      // Digital delivery: queued with the order at settlement when it contains
+      // a file-backed item. Downloads are unavailable once fully refunded, and
+      // the download route requires a guest access token — skip rather than
+      // email a link the customer cannot use.
+      if (kind === 'digital-delivery') {
+        const access = order.public_id ? await getGuestAccess(db, order.public_id) : null;
+        const applicable =
+          Boolean(order.email) &&
+          shouldSendCustomerOrderEmail(order.payment_method) &&
+          order.refunded_cents < order.amount_total_cents;
+        if (!applicable || !access) {
+          await markSkipped(db, orderId, kind, attempts);
+          continue;
+        }
+        items ??= await listOrderItemsWithImages(db, orderId);
+        // Tokenized capability URLs only: the file itself never leaves storage
+        // through email (the download route reads it from the storage adapter).
+        const links = items
+          .filter((item) => item.file_key && item.public_id)
+          .map((item) => ({
+            name: item.name,
+            url: `${origin}/order/${access.access_token}/download/${item.public_id}`,
+          }));
+        if (links.length === 0) {
+          await markSkipped(db, orderId, kind, attempts);
+          continue;
+        }
+        const msg = digitalDeliveryEmail(order, storeName, links);
         await emailer.send({ ...msg, idempotencyKey: `${kind}/${order.public_id ?? orderId}` });
         await markSent(db, orderId, kind, attempts);
         continue;

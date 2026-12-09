@@ -16,6 +16,7 @@
 // RETURNING tells us whether it actually applied. The same pattern the order
 // settlement path uses (orders/db.ts).
 
+import type { D1Database } from '@cloudflare/workers-types';
 import type { Order } from '../orders/db';
 import { generatePublicId, isPublicIdConflict } from '../ids/publicId.ts';
 
@@ -97,6 +98,29 @@ const REFUNDABLE_STATUSES = "('paid', 'refunded')";
 /** Remaining refundable balance, in cents. */
 export function refundableCents(order: Order): number {
   return Math.max(0, order.amount_total_cents - order.refunded_cents);
+}
+
+/**
+ * Ledger kinds that represent money the customer actually got back. A
+ * `manual_reversal` row undoes an earlier refund instead of moving money, so it
+ * is excluded from the running total — a void must not mint a new notice. The
+ * `legacy` backfill from migration 0025 represents money refunded before the
+ * ledger existed, so it counts towards the cumulative shown in notices.
+ */
+const CUSTOMER_REFUND_KINDS =
+  "('provider_api', 'provider_sync', 'manual_external', 'demo', 'legacy')";
+
+/** Every customer-facing refund on an order, oldest first (by ledger id). */
+export async function listCustomerRefunds(db: D1Database, orderId: number): Promise<Refund[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT * FROM refunds
+        WHERE order_id = ? AND status = 'succeeded' AND kind IN ${CUSTOMER_REFUND_KINDS}
+        ORDER BY id ASC`,
+    )
+    .bind(orderId)
+    .all<Refund>();
+  return results ?? [];
 }
 
 async function findByIdempotencyKey(

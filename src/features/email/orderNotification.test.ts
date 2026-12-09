@@ -67,4 +67,16 @@ describe('orderNotificationEmail', () => {
     expect(message.text).toContain('Public ID: —');
     expect(message.html).not.toContain('null');
   });
+
+  it('labels inclusive tax so the total is not read as an extra charge', () => {
+    const message = orderNotificationEmail(
+      order({ tax_cents: 91, tax_inclusive: 1, amount_total_cents: 1000 }),
+      [],
+      'owner@example.com',
+      'https://demo.minshop.dev',
+      'Minshop',
+    );
+    expect(message.text).toContain('Tax (included)');
+    expect(message.html).toContain('Tax (included)');
+  });
 });

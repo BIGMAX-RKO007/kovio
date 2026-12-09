@@ -123,7 +123,10 @@ const itemsTotalCents = items.reduce((sum, it) => sum + it.price_cents * it.quan
 // mismatch between the recorded total and items + shipping − discount.
 const mismatch =
   items.length > 0 &&
-  itemsTotalCents + order.shipping_cents - order.discount_cents + order.tax_cents !==
+  itemsTotalCents +
+    order.shipping_cents -
+    order.discount_cents +
+    (order.tax_inclusive === 1 ? 0 : order.tax_cents) !==
     order.amount_total_cents;
 
 const ship = order.ship_address
