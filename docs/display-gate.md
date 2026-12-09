@@ -368,6 +368,40 @@ Lint（已实跑）：`npx -y @redocly/cli@2 lint docs/openapi.yaml` → `valida
 - **LNbits mint 端到端未验**：经 sandbox 域名创建发票没实证；D2 只要求表单渲染（已达成），若 D5 要截「支付中」态需先补这一环（stub 本机直连端点已验）。
 - **`display:email` 名实说明**：它是 vitest 渲染用例（`test/display/email-render.test.mjs`），职责是落盘 HTML 供 D5 截基线，不是纯单测；文件头已注明。
 
+## D5 截图基线与检查单结果（2026-12-09 首轮）
+
+运行器：`npm run display:shoot`（自启 stub+worker、按 fixture 子命令切换状态、Playwright Chromium 脚本化截图；基线在 `test/display/baseline/`，运行产物在 `artifacts/display/runs/` 不进 git）。
+
+**结果：135/150 通过**（A 49/63、B 14/14、C 6/7、D 11/11、E 2/2、F 10/10、G 25/25、H 7/7、I 9/9、J 2/2）。基线 **50 张 PNG、1.73 MB**（上限 10MB）：A 组通过格 49 张 + A8 后台订单详情基线 1 张（8 个关键页齐全）；失败格截图不进入基线，分流至 `artifacts/display/failures/` 并登记于 `test/display/failures.json`（D6 修复后重截入基线）。注：A1 首页与 A2 商品列表页在当前主题共用 `ProductList` 组件、无独立 hero 区，两者画面同构（非路由 spec 错误），双格保留为独立路由基线，页眉修复同时覆盖。
+
+| 级别 | 项 | 证据格 |
+|---|---|---|
+| **P0** | 360px 页眉横向溢出：en/de/pt-BR 下导航（ACCOUNT/语言切换）被截断出屏，ja 正常。失败格精确清单（14）：`A1-home-en-360`、`A1-home-de-360`、`A1-home-pt-BR-360`、`A2-plp-en-360`、`A2-plp-de-360`、`A2-plp-pt-BR-360`、`A3-pdp-en-360`、`A3-pdp-de-360`、`A3-pdp-pt-BR-360`、`A4-cart-de-360`、`A4-cart-pt-BR-360`、`A5-checkout-pt-BR-360`、`A6-order-pt-BR-360`、`A7-pay-pt-BR-360`（完整失败清单见 `test/display/failures.json`） | 见左列清单 |
+| **P1** | 买家订单页无税额/运费/小计明细行（仅行项目+总计），与 §7.5「五处一致 + 独立税额行」不符 | C6（exclusive 订单页无税行） |
+| P1 | i18n 基线未译 3 处（es 的 `store.order.total_line`/`store.error.code`、pt-BR 的 `store.order.total_line`），`i18n-check` 当前 3 issues（出口标准要求 0） | D0 记录，D6 修复 |
+
+### §7.5 检查单逐项
+
+| 项 | 结果 | 依据 |
+|---|---|---|
+| 360 无横向滚动、CTA 不截断 | **FAIL（P0）** | 自动溢出测量 14 格失败（上表）；1280/768 全过 |
+| 价格/税额/运费五处一致 | **部分 FAIL（P1）** | 商品页/购物车/结账/邮件一致（C 组）；订单页缺明细行 |
+| 五种税务模式显示正确 | **部分 FAIL（P1）** | inclusive/exclusive/0%/未配置在商品页·购物车·结账·邮件正确；订单页无税行 |
+| 日期/货币/重量格式 | PASS（抽查） | ja/en/de/pt-BR 基线截图人工抽查，无格式错位 |
+| 焦点态/对比度 ≥4.5:1·3:1/触达 ≥44px | **未覆盖** | 本轮未做键盘焦点与对比度自动化测量，留 D6 补测或降级人工项，不计通过 |
+| 图片比例/懒加载/缺图兜底 | PASS | 自动 broken-image 检查全过 + B5 缺图截图 |
+| 邮件含税额行/订单链接/下载链接 | PASS | H 组 7 模板截图 + `display:email` 内容断言 |
+| 后台异常态（横幅/回显/空列表/Key 单次） | PASS | G4 七格全过（横幅文案以布局层 "Fixed tax rates are inactive" 为准） |
+| 路由状态码符合 D1 | PASS | 150 格状态码与 D1 登记一致（报告 `report.json` 逐条记录） |
+
+### 非截图检查（全过）
+
+robots/sitemap/llms 内容断言、`/partials/cart-count` JSON、`/images/*` 多级路径 200 与缺失 404、下载三态（已结算 200 / 状态 JSON paid / 无效 token 404）、缺翻译运行时回退（vitest 断言：删 key 后回退 en 文案、非原始 key）。
+
+### §7.6 出口标准映射
+
+路由状态码 ✓；i18n 0 issues ✗（P1×3，D6）；360 零溢出 ✗（P0）；五处金额一致 ✗（P1，订单页）；JS 关结账 ✓（D9 两格真截图以 `javaScriptEnabled:false` 捕获 + C5 无 JS 提交流实证）；邮件双格式 ✓；基线已入库（50 张通过 PNG，1.73MB）✓。**结论：本轮不进入 §六真实业务测试，P0/P1 转 D6 修复回归（外加焦点态/对比度补测）。**
+
 ## 安全注记（§7.8）
 
 - [ ] 夹具脚本只允许本地 / 隔离 state 目录；检测到 `--remote` 或远程 D1 配置时直接拒绝执行
@@ -380,6 +414,6 @@ Lint（已实跑）：`npx -y @redocly/cli@2 lint docs/openapi.yaml` → `valida
 - [x] **D2 状态矩阵**：页面 × 状态 × 视口 × 语言格子，标注必测/抽查，先给预计截图数（2026-12-09 完成：预计 **150** 张，见 display-gate D2 节）
 - [x] **D3 数据夹具**：复现命令（SQL/seed/stub）验证可达；DB 状态型夹具注明造行 SQL（§7.4）（2026-12-09 完成：11 条实证全通，见 display-gate D3 节；B11 不可达已记录替代格）
 - [x] **D4 API 契约（单一来源）**：对外契约作 OpenAPI 规范唯一输入；页面数据依赖独立附录（不进 OpenAPI）（2026-12-09 完成：`docs/openapi.yaml` 85 paths，redocly lint 通过，见 D4 节）
-- [ ] **D5 截图基线**：关键页基线入库 `test/display/baseline/`，逐项检查单（§7.5）
+- [x] **D5 截图基线**：关键页基线入库 `test/display/baseline/`，逐项检查单（§7.5）（2026-12-09 完成：135/150，基线 50 张 PNG 1.73MB；失败为真实缺陷 P0/P1，见 D5 节）
 - [ ] **D6 修复与回归**：P0/P1 收敛（含 i18n 3 issues），重截差异页；修复单独提交
 - [ ] **D7 出口评审**：§7.6 硬条件全满足后，进入 todolist §六真实业务测试
