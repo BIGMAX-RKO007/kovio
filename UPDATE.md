@@ -51,6 +51,21 @@ P0–P10 代码侧已交付，剩余工作均为运营配置与真实验收，�
 
 ---
 
+## 2026-12-09 · 第 32 次更新（README 改为 Kovio 项目文档 + scaffold 门禁事实记录）
+
+### 原因
+合并后发现 README 仍是上游 minshop 内容；核查 git 历史确认 Kovio 版 README 从未被提交（当前 blob 与初始提交 `8fe0273` 相同，悬空对象亦无此文件），同时核实 `scaffold:check` 的沿革。
+
+### 内容
+- `README.md` 重写为 Kovio 项目文档：定位、线上地址、快速开始、命令表、支付/税务模块、项目文档索引（AGENTS/UPDATE/todolist/P6/P7 方案）、部署与密钥注意事项；保留 MIT 与 minshop 出处致谢
+- scaffold 事实：`create-minshop/` 自初始导入起从未入库；`scaffold:check` 于 `ebc0b76`（“verify-gate cleanup from update 16”）被摘出 verify 链，脚本定义悬空——属“移除门禁”，非本次会话改动
+- `todolist.md` 新增「待定 · Scaffold 包」决策项：恢复包并加回门禁，或删除悬空脚本，二选一单独处理
+
+### 结果
+- README 与当前项目（P1–P7 已落地形态）一致；scaffold 去向留待决策后单独执行，不影响 verify 全绿状态
+
+---
+
 ## 2026-12-09 · 第 31 次更新（边界修复部署上线）
 
 ### 内容
