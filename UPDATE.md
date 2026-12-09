@@ -5,6 +5,22 @@
 
 ---
 
+## 2026-12-09 · 第 33 次更新（撤销误提交的文档批次）
+
+### 原因
+`dae9ff8`（README 重写 + scaffold 说明）与 `e934be0`（docs/api、development、operations）为误提交，用户要求删除，不并入主线。
+
+### 内容
+- `git revert` 依次撤销 `e934be0`、`dae9ff8`（`5a1cc5d`、`f14f6f0`）
+- README 恢复为原 717 行版本；删除 `docs/api.md`、`docs/development.md`、`docs/operations.md`
+- 保留 `todolist.md` 第七节「展示层验收」与本次更新记录
+
+### 结果
+- 工作区干净；仅文档变更，未部署
+- 撤销后 `UPDATE.md` 中并存重复的 29–31 编号属历史遗留，不影响内容
+
+---
+
 ## 2026-12-09 · 第 32 次更新（todolist 增加展示层验收门禁）
 
 ### 原因
