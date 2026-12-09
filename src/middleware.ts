@@ -340,7 +340,7 @@ function withSecurityHeaders(res: Response): Response {
 
 // 这些路径不分语言：后台、API、图片、Astro 资源、店主用的 payment-setup、站点级文件。
 const NON_LOCALIZED =
-  /^\/(?:admin|api|images|cdn-cgi|_astro|_image|_server-islands|_|@|payment-setup|robots\.txt|sitemap\.xml|llms\.txt|favicon\.ico)(?:[/?]|$)/;
+  /^\/(?:admin|api|images|cdn-cgi|_astro|_image|_server-islands|_|@|payment-setup|partials|robots\.txt|sitemap\.xml|llms\.txt|favicon\.ico)(?:[/?]|$)/;
 
 function needsLocalePrefix(pathname: string): boolean {
   if (pathname === '/404' || NON_LOCALIZED.test(pathname)) return false;

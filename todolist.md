@@ -105,3 +105,46 @@
 - UPDATE.md — 项目更新日志（每次部署追加）
 - todolist.md — 本文件
 - scripts/seed-images.mjs — demo 图片种子脚本（30 product slugs → picsum.photos → KV STORAGE → D1 image_key）
+
+---
+
+## 六、运营侧待办执行区（2026-12-09）
+
+> 代码侧已交付并部署；以下全部是配置与真实验收，按顺序执行。字段名与密钥名以 Admin 页面为准。
+
+### 6.1 一次性前置：Worker 密钥
+
+- [ ] 确认 `SECRETS_KEK` 已设置：`npx wrangler secret list`（未设置则 `npx wrangler secret put SECRETS_KEK`，值用 `openssl rand -base64 32` 生成；设置后不可随意更换，否则已存密钥全部失效）
+- [ ] 确认 `AUTH_SECRET` 已设置（Admin 登录）
+- [ ] 未设置 `SECRETS_KEK` 时密钥保险库休眠，商店只能跑 demo
+
+### 6.2 支付轨道（解锁真实下单）
+
+- [ ] Stripe：Dashboard → Developers → API keys 取 `sk_test_…`；Webhooks 新增 `https://kovioshop.fanxiao.workers.dev/api/webhook/stripe`，订阅 `checkout.session.completed`、`checkout.session.async_payment_succeeded`、`checkout.session.expired`、`checkout.session.async_payment_failed`、`charge.refunded`，取 `whsec_…`
+- [ ] Admin → Settings → Payments → Card (Stripe)：粘贴 Secret key + Webhook signing secret → Save → 打开启用开关
+- [ ] 默认轨道选择 Stripe（或其他已配置轨道）并 Save
+- [ ] 测试下单：test 卡 `4242 4242 4242 4242` → 订单落库 → 邮件出队
+- [ ] 可选轨道：OpenNode（API key + `opennode_api_url` 置空为 live）；Lightning（phoenixd 或 LNbits 的 URL + 只读密钥）
+
+### 6.3 P6 邮件闭环
+
+- [ ] 选型：Resend（免费可用，`re_…`）或 Cloudflare Email Sending（需 Workers Paid）
+- [ ] Resend：注册 → API Keys 创建 key → Domains 添加域名并按提示在 Cloudflare DNS 配 SPF/DKIM → 验证；快速自测可用 `onboarding@resend.dev` 只发自己的账户邮箱
+- [ ] Cloudflare Email Sending：Dashboard → Email Service → Email Sending → Onboard Domain；把 `"send_email": [{ "name": "EMAIL" }]` **同时**加入 `wrangler.jsonc` 与 `wrangler.template.jsonc` 后重新部署
+- [ ] Admin → Settings → Email：开启、选 provider、填 from / from name / notify-to → Save → Send test
+- [ ] 依次触发订单、退款、数字交付，确认 `order_notifications` 走到 `state='sent'`
+- [ ] 发真实顾客前确认套餐：Free 仅能发已验证 Destination Addresses
+
+### 6.4 P7 Stripe 沙箱实发
+
+- [ ] Stripe Dashboard → Tax：填写 Origin address；按目标国家新增 **test 模式**税务注册
+- [ ] T08b：exclusive / inclusive × 单行 / 多行 / 不同数量 / 临界 0.5 分，核对 `total_details.amount_tax`
+- [ ] T08c：纯数字购物车确认 `automatic_tax` 仍开启（账单地址计税）
+- [ ] TaxRate 缓存：test ↔ live 切换后确认缓存键隔离、旧 ID 不被复用
+- [ ] 若多行舍入与站内计算器差 1 分：按 P7 D12 决定以 Stripe 实收为准还是调整计算器
+
+### 6.5 可选增强（非必做）
+
+- [ ] P1：线上开启 Accounts + 邮箱验证验收
+- [ ] P2：按所选币种结账 / Stripe 自动多币种（当前范围明确不做）
+- [ ] P5：Stripe 托管页 test mode 浏览器实拍复核（现由单测覆盖）

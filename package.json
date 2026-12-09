@@ -15,7 +15,7 @@
     "check": "npm run theme:sync && astro check",
     "test": "npm run theme:sync && vitest run",
     "test:watch": "vitest",
-    "test:integration": "node --experimental-strip-types test/integration/reservations.mjs && node --experimental-strip-types test/integration/refunds.mjs && node --experimental-strip-types test/integration/media.mjs && node --experimental-strip-types test/integration/menus.mjs && node --experimental-strip-types test/integration/guest-access.mjs && node --experimental-strip-types test/integration/shipping.mjs && node --experimental-strip-types test/integration/api-keys.mjs && node --experimental-strip-types test/integration/tax.mjs && bash test/integration/d1-integration.sh",
+    "test:integration": "node --experimental-strip-types test/integration/reservations.mjs && node --experimental-strip-types test/integration/refunds.mjs && node --experimental-strip-types test/integration/media.mjs && node --experimental-strip-types test/integration/menus.mjs && node --experimental-strip-types test/integration/guest-access.mjs && node --experimental-strip-types test/integration/shipping.mjs && node --experimental-strip-types test/integration/api-keys.mjs && node --experimental-strip-types test/integration/tax.mjs && node test/integration/d1-integration.mjs",
     "test:d1": "astro build && npm run test:integration",
     "test:storefront-equivalence": "astro build && bash test/integration/storefront-baselines.sh",
     "test:storefront-contract": "vitest run test/storefront",
@@ -35,7 +35,7 @@
     "reset:remote": "bash scripts/reset.sh --remote",
     "mcp:dev": "wrangler dev --config mcp/wrangler.jsonc --persist-to .wrangler/state",
     "mcp:deploy": "wrangler deploy --config mcp/wrangler.jsonc",
-    "mcp:check": "bash scripts/check-mcp.sh",
+    "mcp:check": "node scripts/check-mcp.mjs",
     "scaffold:check": "npm test --prefix create-minshop && npm pack ./create-minshop --dry-run",
     "theme:sync": "node scripts/theme-sync.mjs",
     "db:seed:storefront-states": "bash scripts/seed-storefront-states.sh"

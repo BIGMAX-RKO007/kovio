@@ -5,6 +5,20 @@
 
 ---
 
+## 2026-12-09 · 第 30 次更新（todolist 增加运营侧待办执行区）
+
+### 原因
+P0–P10 代码侧已交付，剩余工作均为运营配置与真实验收，需要一份可勾选的执行清单。
+
+### 内容
+- `todolist.md` 新增「六、运营侧待办执行区」：Worker 密钥前置、支付轨道（Stripe/OpenNode/Lightning）、P6 邮件（Resend / Cloudflare Email Sending）、P7 Stripe 沙箱 T08b/T08c、可选增强
+- 清单内写明实际密钥名（`SECRETS_KEK`、`stripe_secret_key`、`stripe_webhook_secret`、`opennode_api_key`、`resend_api_key`）、Webhook 地址与订阅事件、Admin 字段路径
+
+### 结果
+- 剩余工作可按 6.1 → 6.4 顺序推进；仅文档变更，未提交、未部署
+
+---
+
 ## 2026-12-09 · 第 29 次更新（P7 §10 复审通过收口）
 
 ### 原因
@@ -17,6 +31,22 @@
 ### 结果
 - 代码侧审批闭环完成；剩余为 Stripe 沙箱实发、远程迁移 0044、提交与部署（均待授权）
 - 仅文档变更；未提交、未部署、未操作远程 D1
+
+---
+
+## 2026-12-09 · 第 30 次更新（边界代码债：数字结账计税 + verify 跨平台）
+
+### 原因
+两处边界债：站内 checkout 页对数字购物车按猜测国家计税/收运费；`npm run verify` 依赖 bash，本机无 WSL 发行版必失败，且旧 bash 脚本的断言已与 i18n 路由现状脱节。
+
+### 内容
+- 站内结账数字边界：`checkout.astro` 以 `shippingApplies`（含 `shipment.shippingRequired`）为准——数字购物车不询地址、不收运费、计税国家为 `null`（0 税），与 API 轨道 D4 分支一致；抽出共用 `finalizeCheckout`，新增仅邮箱表单；`d1-integration` 增加数字 demo 页回归断言（JP 含税规则下仍为运费 0 / 税 0 / 合计=商品价）
+- verify 跨平台：`d1-integration.sh` → `d1-integration.mjs`、`check-mcp.sh` → `check-mcp.mjs`（含 wrangler 本地运行时抖动的重试/自动重启、locale 路径断言更新），`test:integration` / `mcp:check` 不再依赖 bash
+- 移植中发现并修复两个既存生产 bug：中间件对 `/partials/*` 的 locale 豁免缺失（302→404，购物车抽屉失效）；`[lang]/pages/[slug].astro` 未定义 `t` 导致未知页 500（应为 404 + `no-store`）
+
+### 结果
+- `npm run verify` 首次全绿：单测、类型检查、构建、主题/CSS、8 个 node 集成 + 全迁移 D1 门禁（含数字边界新断言）、Stripe 国家检查、MCP check
+- 两个生产修复随本次部署上线（见下一条）
 
 ---
 

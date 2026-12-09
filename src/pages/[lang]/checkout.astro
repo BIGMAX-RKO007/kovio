@@ -154,6 +154,12 @@ const destinationChoices = shipsAnywhere
 // Weight (and whether shipping applies at all) always comes from the current D1
 // rows resolved above — never from the posted form.
 const shipment = shipmentWeightFor(lines);
+// An all-digital cart (or a shipping-disabled store) has NO destination: the
+// shopper never submits one on this page either, so it must not be taxed by a
+// guessed/pre-selected country or charged shipping. This mirrors the API
+// rails' no-destination branch (`checkoutTaxIntent`, P7 D4) — the page used to
+// ignore `shippingRequired` entirely and tax/ship by the selector's guess.
+const shippingApplies = effectiveShipping.enabled && shipment.shippingRequired;
 const carry = productPublicId ?? '';
 const carryVariantId = buyNowVariantId ?? '';
 const carryExtraIds = buyNowExtraIds;
@@ -204,7 +210,7 @@ const addr = {
 const tax = effectiveTax(Astro.locals.settings?.taxConfig, {
   subtotalCents,
   shippingCents: 0,
-  country: addr.country,
+  country: shippingApplies ? addr.country : null,
 });
 
 const taxAmount = taxSnapshot({
@@ -235,171 +241,211 @@ const addressRates = destinationChoices.flatMap(({ code }) =>
   })),
 );
 
+// Finalize a validated in-app checkout: claim the order identity + guest
+// credential BEFORE the provider handoff (the ord_ id ties reservation →
+// pending payment → settled order; reservations keep using it), hold stock,
+// then hand off. `choice` is null for a digital-only cart: no shipping charge,
+// no address, and — via the null tax country above — 0 tax, exactly like the
+// API rails' no-destination branch. Returns the redirect Response, or null
+// after pushing a shopper-facing error (claim already released).
+const finalizeCheckout = async (
+  choice: {
+    label: string;
+    amountCents: number;
+    pickup?: boolean;
+    weightGrams: number | null;
+    address: {
+      name: string;
+      line1: string;
+      line2: string | null;
+      city: string;
+      state: string | null;
+      postal: string;
+      country: string;
+    };
+  } | null,
+): Promise<Response | null> => {
+  const { publicId, accessToken } = await claimOrderIdentity(env.DB);
+  const reservedItems = reservationItems(lines);
+  const reservationTtl =
+    rail === 'demo'
+      ? DEMO_CHECKOUT_TTL_SECONDS
+      : cfg.payments.lightning.invoiceExpiryMinutes * 60 + 5 * 60;
+  const reserved = await reserveInventory(
+    env.DB,
+    publicId,
+    reservedItems,
+    reservationTtl,
+    rail,
+    purgeStockProductCache,
+  );
+  if (!reserved) {
+    await deleteGuestAccessIfUnsettled(env.DB, publicId);
+    errors.push(t('store.checkout.err_inventory'));
+    return null;
+  }
+  const itemsJson = JSON.stringify(
+    lines.map((l) => ({ id: l.product.id, v: l.variantId, q: l.qty, n: l.name, p: l.unitPriceCents })),
+  );
+  try {
+    // OpenNode and Demo reach their adapters with the rate ALREADY chosen,
+    // so they charge and snapshot the merchant's real configuration
+    // instead of ignoring shipping or guessing at the first option.
+    if (rail !== 'lightning') {
+      const provider = await getPaymentProvider(rail);
+      const result = await provider.createCheckout({
+        locale,
+        lineItems: lines.map((l) => ({
+          name: l.name,
+          amountCents: l.unitPriceCents,
+          currency,
+          quantity: l.qty,
+        })),
+        successUrl: `${Astro.url.origin}${localizedPath(locale, `/order/${accessToken}`)}`,
+        cancelUrl: `${Astro.url.origin}${localizedPath(locale, '/cart')}`,
+        orderItemsJson: itemsJson,
+        // Provider metadata NEVER carries the access token.
+        metadata: { public_id: publicId, reservation_id: publicId },
+        accessToken,
+        ...(choice && {
+          selectedShipping: {
+            label: choice.label,
+            amountCents: choice.amountCents,
+            weightGrams: choice.weightGrams,
+            deliveryMethod: choice.pickup ? 'pickup' : 'shipping',
+            address: choice.address,
+            email: addr.email,
+          },
+        }),
+        selectedTax: {
+          taxCents: tax.quote.taxCents,
+          taxRateBps: tax.quote.rateBps,
+          taxInclusive: tax.quote.inclusive,
+        },
+      });
+      return Astro.redirect(result.url, 303);
+    }
+    const minted = await mintLightningOrder(env.DB, await getLightningBackend(), {
+      origin: Astro.url.origin,
+      locale,
+      publicId,
+      accessToken,
+      currency,
+      subtotalCents,
+      shippingCents: choice?.amountCents ?? 0,
+      shippingLabel: choice?.label ?? null,
+      shippingWeightGrams: choice?.weightGrams ?? null,
+      deliveryMethod: choice ? (choice.pickup ? 'pickup' : 'shipping') : null,
+      taxCents: tax.quote.taxCents,
+      taxRateBps: tax.quote.rateBps,
+      taxInclusive: tax.quote.inclusive,
+      itemsJson,
+      email: addr.email,
+      shippingAddress: choice?.address ?? null,
+      reservationId: publicId,
+    });
+    if (!minted.payUrl) throw new Error(t('store.checkout.err_lightning_url'));
+    return Astro.redirect(minted.payUrl, 303);
+  } catch (error) {
+    // The Lightning node (e.g. LNbits) can be briefly unreachable. Free
+    // the whole claim — held stock AND the guest credential — and show
+    // a retryable message instead of a 500, so the shopper can try
+    // again or pick another method.
+    await releaseInventoryReservation(env.DB, publicId, purgeStockProductCache);
+    await deleteGuestAccessIfUnsettled(env.DB, publicId);
+    console.error(
+      JSON.stringify({
+        event: rail === 'lightning' ? 'lightning_invoice_failed' : 'checkout_create_failed',
+        rail,
+        message: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    errors.push(
+      rail === 'lightning'
+        ? t('store.checkout.err_lightning_unavailable')
+        : t('store.checkout.err_method_unavailable'),
+    );
+    return null;
+  }
+};
+
 // Demo submits itself: the sample address on the first GET, no typing.
 const submitted = isPost || rail === 'demo';
 if (submitted) {
   if (!/.+@.+\..+/.test(addr.email)) errors.push(t('store.checkout.err_email'));
-  if (!addr.name) errors.push(t('store.checkout.err_name'));
-  if (!addr.line1) errors.push(t('store.checkout.err_address'));
-  if (!addr.city) errors.push(t('store.checkout.err_city'));
-  if (!addr.postal) errors.push(t('store.checkout.err_postal'));
-  if (addr.country.length !== 2) errors.push(t('store.checkout.err_country'));
+  // A digital-only cart collects no address — email (for delivery/receipt) is
+  // the only shopper input; every other field belongs to the shipping flow.
+  if (shippingApplies) {
+    if (!addr.name) errors.push(t('store.checkout.err_name'));
+    if (!addr.line1) errors.push(t('store.checkout.err_address'));
+    if (!addr.city) errors.push(t('store.checkout.err_city'));
+    if (!addr.postal) errors.push(t('store.checkout.err_postal'));
+    if (addr.country.length !== 2) errors.push(t('store.checkout.err_country'));
+  }
 
   if (errors.length === 0) {
-    const quote = quoteShipping(effectiveShipping, {
-      subtotalCents,
-      country: addr.country,
-      itemWeightGrams: shipment.itemWeightGrams,
-      missingWeight: shipment.missingWeight,
-    });
-    options = quote.options;
-    if (options.length === 0) {
-      // Distinguish "we don't ship there" from "we can't price this basket", so the
-      // shopper is told something they can act on.
-      const missing = quote.omitted.some((o) => o.reason === 'missing_weight');
-      const overweight = quote.omitted.some((o) => o.reason === 'overweight');
-      if (missing) {
-        console.error(
-          JSON.stringify({
-            event: 'shipping_quote_blocked',
-            reason: 'missing_weight',
-            country: addr.country.toUpperCase(),
-            products: quote.missingWeight.map(
-              (m) => lines.find((l) => l.product.id === m.productId)?.product.public_id ?? m.name,
-            ),
-          }),
-        );
-        errors.push(
-          t('store.checkout.err_shipping_unpriced', {
-            products: quote.missingWeight.map((m) => m.name).join(', '),
-          }),
-        );
-      } else if (overweight) {
-        errors.push(t('store.checkout.err_too_heavy'));
-      } else {
-        errors.push(t('store.checkout.err_not_shippable', { country: addr.country }));
-      }
+    if (!shippingApplies) {
+      const redirect = await finalizeCheckout(null);
+      if (redirect) return redirect;
     } else {
-      stage = 'shipping';
-      // Demo auto-picks the first rate — the rate step is also skipped.
-      const chosenLabel = fld('shipping_label') || (rail === 'demo' ? (options[0]?.label ?? '') : '');
-      if (chosenLabel) {
-        const chosen = options.find((o) => o.label === chosenLabel);
-        if (!chosen) {
-          errors.push(t('store.checkout.err_choose_shipping'));
-        } else {
-          // Finalize: mint the invoice for subtotal + the chosen shipping.
-          // Claim the order's public identity + guest credential BEFORE the
-          // provider handoff: the ord_ id ties reservation → pending payment →
-          // settled order, and the access token is the only thing guest URLs
-          // carry. Reservations keep using the ord_ public id.
-          const { publicId, accessToken } = await claimOrderIdentity(env.DB);
-          const reservedItems = reservationItems(lines);
-          const reservationTtl =
-            rail === 'demo'
-              ? DEMO_CHECKOUT_TTL_SECONDS
-              : cfg.payments.lightning.invoiceExpiryMinutes * 60 + 5 * 60;
-          const reserved = await reserveInventory(
-            env.DB,
-            publicId,
-            reservedItems,
-            reservationTtl,
-            rail,
-            purgeStockProductCache,
+      const quote = quoteShipping(effectiveShipping, {
+        subtotalCents,
+        country: addr.country,
+        itemWeightGrams: shipment.itemWeightGrams,
+        missingWeight: shipment.missingWeight,
+      });
+      options = quote.options;
+      if (options.length === 0) {
+        // Distinguish "we don't ship there" from "we can't price this basket", so the
+        // shopper is told something they can act on.
+        const missing = quote.omitted.some((o) => o.reason === 'missing_weight');
+        const overweight = quote.omitted.some((o) => o.reason === 'overweight');
+        if (missing) {
+          console.error(
+            JSON.stringify({
+              event: 'shipping_quote_blocked',
+              reason: 'missing_weight',
+              country: addr.country.toUpperCase(),
+              products: quote.missingWeight.map(
+                (m) => lines.find((l) => l.product.id === m.productId)?.product.public_id ?? m.name,
+              ),
+            }),
           );
-          if (!reserved) {
-            await deleteGuestAccessIfUnsettled(env.DB, publicId);
-            errors.push(t('store.checkout.err_inventory'));
+          errors.push(
+            t('store.checkout.err_shipping_unpriced', {
+              products: quote.missingWeight.map((m) => m.name).join(', '),
+            }),
+          );
+        } else if (overweight) {
+          errors.push(t('store.checkout.err_too_heavy'));
+        } else {
+          errors.push(t('store.checkout.err_not_shippable', { country: addr.country }));
+        }
+      } else {
+        stage = 'shipping';
+        // Demo auto-picks the first rate — the rate step is also skipped.
+        const chosenLabel = fld('shipping_label') || (rail === 'demo' ? (options[0]?.label ?? '') : '');
+        if (chosenLabel) {
+          const chosen = options.find((o) => o.label === chosenLabel);
+          if (!chosen) {
+            errors.push(t('store.checkout.err_choose_shipping'));
           } else {
-            const shippingAddress = {
-              name: addr.name,
-              line1: addr.line1,
-              line2: addr.line2 || null,
-              city: addr.city,
-              state: addr.state || null,
-              postal: addr.postal,
-              country: addr.country,
-            };
-            const itemsJson = JSON.stringify(
-              lines.map((l) => ({ id: l.product.id, v: l.variantId, q: l.qty, n: l.name, p: l.unitPriceCents })),
-            );
-            try {
-              // OpenNode and Demo reach their adapters with the rate ALREADY chosen,
-              // so they charge and snapshot the merchant's real configuration
-              // instead of ignoring shipping or guessing at the first option.
-              if (rail !== 'lightning') {
-                const provider = await getPaymentProvider(rail);
-                const result = await provider.createCheckout({
-                  locale,
-                  lineItems: lines.map((l) => ({
-                    name: l.name,
-                    amountCents: l.unitPriceCents,
-                    currency,
-                    quantity: l.qty,
-                  })),
-                  successUrl: `${Astro.url.origin}${localizedPath(locale, `/order/${accessToken}`)}`,
-                  cancelUrl: `${Astro.url.origin}${localizedPath(locale, '/cart')}`,
-                  orderItemsJson: itemsJson,
-                  // Provider metadata NEVER carries the access token.
-                  metadata: { public_id: publicId, reservation_id: publicId },
-                  accessToken,
-                  selectedShipping: {
-                    label: chosen.label,
-                    amountCents: chosen.amountCents,
-                    weightGrams: quote.shipmentWeightGrams,
-                    deliveryMethod: chosen.pickup ? 'pickup' : 'shipping',
-                    address: shippingAddress,
-                    email: addr.email,
-                  },
-                  selectedTax: {
-                    taxCents: tax.quote.taxCents,
-                    taxRateBps: tax.quote.rateBps,
-                    taxInclusive: tax.quote.inclusive,
-                  },
-                });
-                return Astro.redirect(result.url, 303);
-              }
-              const minted = await mintLightningOrder(env.DB, await getLightningBackend(), {
-                origin: Astro.url.origin,
-                locale,
-                publicId,
-                accessToken,
-                currency,
-                subtotalCents,
-                shippingCents: chosen.amountCents,
-                shippingLabel: chosen.label,
-                shippingWeightGrams: quote.shipmentWeightGrams,
-                deliveryMethod: chosen.pickup ? 'pickup' : 'shipping',
-                taxCents: tax.quote.taxCents,
-                taxRateBps: tax.quote.rateBps,
-                taxInclusive: tax.quote.inclusive,
-                itemsJson,
-                email: addr.email,
-                shippingAddress,
-                reservationId: publicId,
-              });
-              if (!minted.payUrl) throw new Error(t('store.checkout.err_lightning_url'));
-              return Astro.redirect(minted.payUrl, 303);
-            } catch (error) {
-              // The Lightning node (e.g. LNbits) can be briefly unreachable. Free
-              // the whole claim — held stock AND the guest credential — and show
-              // a retryable message instead of a 500, so the shopper can try
-              // again or pick another method.
-              await releaseInventoryReservation(env.DB, publicId, purgeStockProductCache);
-              await deleteGuestAccessIfUnsettled(env.DB, publicId);
-              console.error(
-                JSON.stringify({
-                  event: rail === 'lightning' ? 'lightning_invoice_failed' : 'checkout_create_failed',
-                  rail,
-                  message: error instanceof Error ? error.message : String(error),
-                }),
-              );
-              errors.push(
-                rail === 'lightning'
-                  ? t('store.checkout.err_lightning_unavailable')
-                  : t('store.checkout.err_method_unavailable'),
-              );
-            }
+            const redirect = await finalizeCheckout({
+              label: chosen.label,
+              amountCents: chosen.amountCents,
+              pickup: chosen.pickup,
+              weightGrams: quote.shipmentWeightGrams,
+              address: {
+                name: addr.name,
+                line1: addr.line1,
+                line2: addr.line2 || null,
+                city: addr.city,
+                state: addr.state || null,
+                postal: addr.postal,
+                country: addr.country,
+              },
+            });
+            if (redirect) return redirect;
           }
         }
       }
@@ -493,6 +539,36 @@ const hasErrors = errors.length > 0;
             class="w-full rounded-md bg-brand px-4 py-2.5 font-medium text-on-brand hover:bg-brand-hover"
           >
             {RAIL_LABEL[rail]} →
+          </button>
+        </form>
+      ) : !shippingApplies ? (
+        // Digital-only (or shipping disabled): no address, no shipping
+        // charge, no tax — email is the only shopper input, exactly like the
+        // API rails' no-destination branch.
+        <form method="POST" action={Astro.url.pathname} class="space-y-3">
+          <input type="hidden" name="method" value={rail} />
+          <input type="hidden" name="product_id" value={carry} />
+          {carryVariantId && <input type="hidden" name="variant_id" value={carryVariantId} />}
+          {carryExtraIds.map((id) => (
+            <input type="hidden" name="extra" value={id} />
+          ))}
+          <label class="block text-sm">
+            <span class="mb-1 block font-medium">{t('store.checkout.email')}</span>
+            <input
+              type="email"
+              name="email"
+              value={addr.email}
+              required
+              class="w-full rounded-md border border-line px-3 py-2"
+            />
+          </label>
+          <p class="text-sm text-muted">
+            {t('store.cart.total')} {formatPrice(totalWithTax(subtotalCents, 0, taxAmount), currency)}
+          </p>
+          <button
+            type="submit"
+            class="w-full rounded-md bg-brand px-4 py-2.5 font-medium text-on-brand hover:bg-brand-hover"
+          >{RAIL_LABEL[rail]} →
           </button>
         </form>
       ) : (
