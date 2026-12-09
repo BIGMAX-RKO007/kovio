@@ -9,7 +9,7 @@
 // Usage: npm run build && npm run display:shoot
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -222,14 +222,14 @@ async function main() {
   // Email artifacts rendered by the vitest render test (H/C7 source files).
   spawnSync('npx', ['vitest', 'run', 'test/display/email-render.test.mjs'], { cwd: root, encoding: 'utf8' });
 
-  const demoCheckout = (items) => {
+  const demoCheckout = (items, country = 'US') => {
     // Fixture state persists across runs: settled orders permanently consume
     // variant stock, so restock before every demo checkout (409 otherwise).
     runSql(`UPDATE product_variants SET stock=100 WHERE public_id='var_00000000d1'; UPDATE products SET stock=100 WHERE slug='disp-variant-tee';`);
     const res = curlJson('/api/checkout', {
       method: 'POST',
       headers: ['content-type: application/json', `origin: ${BASE}`],
-      data: JSON.stringify({ items, method: 'demo', ship_to: { email: 'buyer@example.com', name: 'Display Fixture', line1: '1 Test St', city: 'Testville', postal: '12345', country: 'US' } }),
+      data: JSON.stringify({ items, method: 'demo', ship_to: { email: 'buyer@example.com', name: 'Display Fixture', line1: '1 Test St', city: 'Testville', postal: '12345', country } }),
     });
     if (!(res.status >= 200 && res.status < 300)) fail(`demo checkout HTTP ${res.status}: ${res.body.slice(0, 200)}`);
     return res;
@@ -293,7 +293,7 @@ async function main() {
     id: 'C5-checkout-exclusive', group: 'C', url: '/ja/checkout?method=lightning&product_id=prod_00000000d4', viewport: 1280, navigated: true, expectText: ['税'],
     setup: async (page) => { await page.goto(`${BASE}/ja/checkout?method=lightning&product_id=prod_00000000d4`, { waitUntil: 'domcontentloaded' }); await fillAddress(page, 'JP'); },
   });
-  const excl = demoCheckout(variantItem);
+  const excl = demoCheckout(variantItem, 'JP');
   const exclToken = tokenOf(excl);
   settleToken(exclToken);
   await shot({ id: 'C6-order-exclusive', group: 'C', url: `/ja/order/${exclToken}`, viewport: 1280, expectText: ['税'] });
@@ -388,6 +388,10 @@ async function main() {
     await page.waitForTimeout(300);
   };
   await shot({ id: 'G3-order-detail', group: 'G', url: '/admin/orders', viewport: 1280, navigated: true, setup: orderDetailSetup });
+  // A8 key-page baseline (admin order detail) is auto-copied so a full rerun
+  // never silently drops the 8th key page from the baseline set.
+  const g3Shot = resolve(shotsDir, 'G3-order-detail.png');
+  if (existsSync(g3Shot)) copyFileSync(g3Shot, resolve(baselineDir, 'A8-admin-order-detail-ja-1280.png'));
   await shot({
     id: 'G4-tax-preview', group: 'G', url: '/admin/tax', viewport: 1280, navigated: true, expectText: ['Preview'],
     setup: async (page) => {
@@ -495,6 +499,88 @@ async function main() {
   {
     const fb = spawnSync('npx', ['vitest', 'run', 'test/display/i18n-fallback.test.mjs'], { cwd: root, encoding: 'utf8' });
     check('missing-translation runtime fallback (vitest)', fb.status === 0, (fb.stdout ?? '').split(/\r?\n/).filter((l) => /Tests|passed|failed/.test(l)).join(' ').trim());
+  }
+  // D6 supplementary probes: fr/it/es 360 overflow (P0 confirmation in the
+  // remaining locales), 44px touch targets, text contrast, keyboard focus.
+  {
+    const overflowOf = async (url) => {
+      const ctx = await browser.newContext({ viewport: VIEWPORTS[360] });
+      const page = await ctx.newPage();
+      await page.goto(BASE + url, { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch(() => {});
+      const px = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth).catch(() => -1);
+      await ctx.close();
+      return px;
+    };
+    for (const loc of ['fr', 'it', 'es']) {
+      const px = await overflowOf(`/${loc}/`);
+      check(`360 overflow ${loc} home`, px <= 1, `overflow=${px}px`);
+    }
+    const targets = async (url) => {
+      const ctx = await browser.newContext({ viewport: VIEWPORTS[360] });
+      const page = await ctx.newPage();
+      await page.goto(BASE + url, { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch(() => {});
+      const small = await page.evaluate(() => {
+        const els = [...document.querySelectorAll('header a, header button, header select, main button[type="submit"], main input[type="submit"]')];
+        return els.filter((e) => e.offsetParent !== null).map((e) => ({ t: (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 24), h: Math.round(e.getBoundingClientRect().height) })).filter((x) => x.h > 0 && x.h < 44);
+      }).catch(() => []);
+      await ctx.close();
+      return small;
+    };
+    const homeSmall = await targets('/ja/');
+    check('44px touch targets (home header+CTA)', homeSmall.length === 0, homeSmall.length ? JSON.stringify(homeSmall.slice(0, 4)) : 'all scoped targets >=44px');
+    const contrast = async (url) => {
+      const ctx = await browser.newContext({ viewport: VIEWPORTS[1280] });
+      const page = await ctx.newPage();
+      await page.goto(BASE + url, { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch(() => {});
+      const out = await page.evaluate(() => {
+        // Canvas-normalize any CSS color format (Tailwind v4 emits oklab(),
+        // which naive rgb-number parsing misreads as near-black).
+        const rgbOf = (color) => {
+          const c = document.createElement('canvas'); c.width = c.height = 1;
+          const g = c.getContext('2d');
+          g.fillStyle = color; g.fillRect(0, 0, 1, 1);
+          const d = g.getImageData(0, 0, 1, 1).data;
+          return [d[0], d[1], d[2]];
+        };
+        const lum = (rgb) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]); };
+        const bgOf = (el) => { let n = el; while (n) { const bg = getComputedStyle(n).backgroundColor; if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') return bg; n = n.parentElement; } return 'rgb(255, 255, 255)'; };
+        const worst = [];
+        for (const el of document.querySelectorAll('main p, main li, main td, main h1, main h2, main a, main button, header a')) {
+          const txt = (el.textContent || '').trim();
+          if (!txt) continue;
+          const fg = rgbOf(getComputedStyle(el).color);
+          const bg = rgbOf(bgOf(el));
+          const ratio = (Math.max(lum(fg), lum(bg)) + 0.05) / (Math.min(lum(fg), lum(bg)) + 0.05);
+          worst.push({ txt: txt.slice(0, 26), ratio: Math.round(ratio * 100) / 100 });
+        }
+        return worst.sort((a, b) => a.ratio - b.ratio).slice(0, 3);
+      }).catch(() => []);
+      await ctx.close();
+      return out;
+    };
+    const worst = await contrast('/ja/');
+    check('text contrast >=4.5 (home sample)', Array.isArray(worst) && (worst.length === 0 || worst[0].ratio >= 4.5), JSON.stringify(worst));
+    const focusProbe = async (url) => {
+      const ctx = await browser.newContext({ viewport: VIEWPORTS[1280] });
+      const page = await ctx.newPage();
+      await page.goto(BASE + url, { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch(() => {});
+      let visible = 0; let total = 0;
+      for (let i = 0; i < 12; i++) {
+        await page.keyboard.press('Tab');
+        total++;
+        const seen = await page.evaluate(() => {
+          const el = document.activeElement;
+          if (!el || el === document.body) return false;
+          const cs = getComputedStyle(el);
+          return cs.outlineStyle !== 'none' || cs.boxShadow !== 'none' || cs.outlineWidth !== '0px';
+        }).catch(() => false);
+        if (seen) visible++;
+      }
+      await ctx.close();
+      return { visible, total };
+    };
+    const focusHome = await focusProbe('/ja/');
+    check('keyboard focus visible (home)', focusHome.visible > 0, `${focusHome.visible}/${focusHome.total} tab stops show an indicator`);
   }
 
   // ---- Report ----

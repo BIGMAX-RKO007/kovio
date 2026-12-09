@@ -48,9 +48,6 @@ const messages = {
   "store.cart.remove": "Supprimer",
   "store.cart.subtotal": "Montant avant taxes",
   "store.cart.total": "Total",
-  "store.cart.tax": "Taxe",
-  "store.cart.tax_included": "Taxe incluse",
-  "store.cart.tax_note": "Les prix peuvent exclure les droits et taxes à l'importation.",
   "store.cart.qty": "Qté",
   "store.cart.item": "Article",
   "store.cart.items": "articles",
@@ -199,6 +196,10 @@ const messages = {
   "store.search.no_results": "Aucun produit ne correspond à « {query} ». Essayez un autre mot.",
   "store.search.results": "{count} résultats pour « {query} »",
   "store.search.no_matches": "Aucun résultat trouvé pour « {query} » — afficher les suggestions pour {suggestion}",
+  "store.cart.discount": "Remise",
+  "store.cart.tax": "Taxe",
+  "store.cart.tax_included": "Taxe incluse",
+  "store.cart.tax_note": "Les prix peuvent exclure les droits et taxes à l'importation.",
 } as const;
 
 export default messages;

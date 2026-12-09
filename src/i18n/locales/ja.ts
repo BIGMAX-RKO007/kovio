@@ -48,9 +48,6 @@ const messages = {
   "store.cart.remove": "削除",
   "store.cart.subtotal": "小計",
   "store.cart.total": "合計",
-  "store.cart.tax": "税",
-  "store.cart.tax_included": "税込",
-  "store.cart.tax_note": "価格に輸入関税・税金が含まれない場合があります。",
   "store.cart.qty": "数量",
   "store.cart.item": "商品",
   "store.cart.items": "アイテム",
@@ -199,6 +196,10 @@ const messages = {
   "store.search.no_results": "「{query}」に一致する商品はありません。別のキーワードをお試しください。",
   "store.search.results": "{count}件の結果（{query}）",
   "store.search.no_matches": "「{query}」の検索結果はありません — {suggestion} の結果を表示しています。",
+  "store.cart.discount": "割引",
+  "store.cart.tax": "税",
+  "store.cart.tax_included": "税込",
+  "store.cart.tax_note": "価格に輸入関税・税金が含まれない場合があります。",
 } as const;
 
 export default messages;

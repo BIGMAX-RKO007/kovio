@@ -199,7 +199,11 @@
     "store.search.more_categories": "More from these categories",
     "store.search.no_results": "No products match “{query}”. Try a different word.",
     "store.search.results": "{count} results for “{query}”",
-    "store.search.no_matches": "No matches for “{query}” — showing results for {suggestion}."
+    "store.search.no_matches": "No matches for “{query}” — showing results for {suggestion}.",
+    "store.cart.discount": "Discount",
+    "store.cart.tax": "Tax",
+    "store.cart.tax_included": "Tax included",
+    "store.cart.tax_note": "Prices may exclude import duties and taxes."
   },
   "ja": {
     "store.nav.search": "検索",
@@ -397,7 +401,11 @@
     "store.search.more_categories": "これらのカテゴリからさらに詳しく見る",
     "store.search.no_results": "No products match \"{query}\". Try a different word.",
     "store.search.results": "{count}件の結果（{query}）",
-    "store.search.no_matches": "No matches for “{query}” — showing results for {suggestion}."
+    "store.search.no_matches": "No matches for “{query}” — showing results for {suggestion}.",
+    "store.cart.discount": "割引",
+    "store.cart.tax": "税",
+    "store.cart.tax_included": "税込",
+    "store.cart.tax_note": "価格に輸入関税・税金が含まれない場合があります。"
   },
   "fr": {
     "store.nav.search": "Recherche",
@@ -595,7 +603,11 @@
     "store.search.more_categories": "Plus dans ces catégories",
     "store.search.no_results": "Aucun produit ne correspond à « {query} ». Essayez un autre mot.",
     "store.search.results": "{count} résultats pour « {query} »",
-    "store.search.no_matches": "Aucun résultat trouvé pour « {query} » — afficher les suggestions pour {suggestion}"
+    "store.search.no_matches": "Aucun résultat trouvé pour « {query} » — afficher les suggestions pour {suggestion}",
+    "store.cart.discount": "Remise",
+    "store.cart.tax": "Taxe",
+    "store.cart.tax_included": "Taxe incluse",
+    "store.cart.tax_note": "Les prix peuvent exclure les droits et taxes à l'importation."
   },
   "de": {
     "store.nav.search": "Suche",
@@ -792,7 +804,11 @@
     "store.search.more_categories": "Mehr aus diesen Kategorien",
     "store.search.no_results": "Keine Produkte passen zu '{query}'. Probieren Sie ein anderes Wort.",
     "store.search.results": "{count} Ergebnisse für \"{query}\"",
-    "store.search.no_matches": "Keine Treffer für \"{query}\" — Ergebnisse für {suggestion} zeigen"
+    "store.search.no_matches": "Keine Treffer für \"{query}\" — Ergebnisse für {suggestion} zeigen",
+    "store.cart.discount": "Rabatt",
+    "store.cart.tax": "Steuer",
+    "store.cart.tax_included": "Steuer inbegriffen",
+    "store.cart.tax_note": "Preise können Einfuhrabgaben und Steuern ausschließen."
   },
   "it": {
     "store.nav.search": "Ricerca",
@@ -989,7 +1005,11 @@
     "store.search.more_categories": "Altre categorie simili",
     "store.search.no_results": "Non ci sono prodotti che corrispondono a \"{query}\". Prova con una parola diversa.",
     "store.search.results": "{count} risultati per “{query}”",
-    "store.search.no_matches": "Non trova risultati per {query} — mostrando risultati per {suggestion}."
+    "store.search.no_matches": "Non trova risultati per {query} — mostrando risultati per {suggestion}.",
+    "store.cart.discount": "Sconto",
+    "store.cart.tax": "Imposta",
+    "store.cart.tax_included": "Imposta inclusa",
+    "store.cart.tax_note": "I prezzi possono escludere dazi e imposte di importazione."
   },
   "es": {
     "store.nav.search": "Buscar",
@@ -1184,7 +1204,13 @@
     "store.search.placeholder": "Buscar productos…",
     "store.search.more_categories": "Más de estas categorías",
     "store.search.results": "{count} resultados para “{query}“. Intenta una palabra diferente.",
-    "store.search.no_matches": "No coinciden para “{query}” — muestra resultados para {suggestion}."
+    "store.search.no_matches": "No coinciden para “{query}” — muestra resultados para {suggestion}.",
+    "store.order.total_line": "Importe total: {amount}",
+    "store.error.code": "Página no encontrada",
+    "store.cart.discount": "Descuento",
+    "store.cart.tax": "Impuesto",
+    "store.cart.tax_included": "Impuesto incluido",
+    "store.cart.tax_note": "Los precios pueden excluir aranceles e impuestos de importación."
   },
   "pt-BR": {
     "store.nav.search": "Pesquisar",
@@ -1381,6 +1407,11 @@
     "store.search.more_categories": "Mais dessas categorias",
     "store.search.no_results": "Não há produtos que correspondem a '{query}'. Tente uma palavra diferente.",
     "store.search.results": "{count} resultados para \"{query}\"",
-    "store.search.no_matches": "Nenhum resultado para “{query}” — mostrando resultados para {suggestion}."
+    "store.search.no_matches": "Nenhum resultado para “{query}” — mostrando resultados para {suggestion}.",
+    "store.order.total_line": "Total do pedido: {amount}",
+    "store.cart.discount": "Desconto",
+    "store.cart.tax": "Imposto",
+    "store.cart.tax_included": "Imposto incluído",
+    "store.cart.tax_note": "Os preços podem excluir impostos e taxas de importação."
   }
 }

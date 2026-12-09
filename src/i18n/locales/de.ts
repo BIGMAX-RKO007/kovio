@@ -48,9 +48,6 @@ const messages = {
   "store.cart.remove": "Entfernen",
   "store.cart.subtotal": "Teilumsatz",
   "store.cart.total": "Gesamt",
-  "store.cart.tax": "Steuer",
-  "store.cart.tax_included": "Steuer inbegriffen",
-  "store.cart.tax_note": "Preise können Einfuhrabgaben und Steuern ausschließen.",
   "store.cart.qty": "Menge",
   "store.cart.item": "Artikel",
   "store.cart.items": "Stück",
@@ -198,6 +195,10 @@ const messages = {
   "store.search.no_results": "Keine Produkte passen zu '{query}'. Probieren Sie ein anderes Wort.",
   "store.search.results": "{count} Ergebnisse für \"{query}\"",
   "store.search.no_matches": "Keine Treffer für \"{query}\" — Ergebnisse für {suggestion} zeigen",
+  "store.cart.discount": "Rabatt",
+  "store.cart.tax": "Steuer",
+  "store.cart.tax_included": "Steuer inbegriffen",
+  "store.cart.tax_note": "Preise können Einfuhrabgaben und Steuern ausschließen.",
   "store.checkout.postal_code": "Postleitzahl",
 } as const;
 
