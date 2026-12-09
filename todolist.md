@@ -192,7 +192,7 @@
   - [x] 截图工具：Playwright（仅 Chromium），D5 开始前单独安装
   - [x] 基线位置与体积上限（`test/display/baseline/`，≤10MB）
   - [x] 出口标准沿用 7.6
-- [ ] **D1 路由清单**：从 `src/pages` 导出路由，补预期状态码，写入 `docs/display-gate.md`
+- [x] **D1 路由清单**：从 `src/pages` 导出路由，补预期状态码，写入 `docs/display-gate.md`（2026-12-09 完成：52 pattern，见 display-gate D1 节）
 - [ ] **D2 状态矩阵**：按 7.4 生成「页面 × 状态 × 视口 × 语言」格子，标注必测/抽查；**先给出预计截图数**，超过约 300 张先砍状态或 locale
 - [ ] **D3 数据夹具**：为每个状态写复现命令（SQL / seed / 配置 stub），验证可达；DB 状态型夹具注明造行 SQL
 - [ ] **D4 API 契约（单一来源）**：
