@@ -53,8 +53,10 @@ and additive (`migrations/`); apply locally with `npm run db:migrate`.
 
 ## Project docs
 
-- [`AGENTS.md`](AGENTS.md) — architecture map, invariants, recipes, gotchas.
-  Start here before editing.
+- [`docs/api.md`](docs/api.md) — API 参考（目录、服务签名、购物车、结账、webhooks、MCP 工具）。
+- [`docs/development.md`](docs/development.md) — 开发指南（环境、本地运行、测试、迁移、部署流程）。
+- [`docs/operations.md`](docs/operations.md) — 运营与验收手册（密钥配置、Stripe/邮件/税务沙箱、上线切换顺序）。
+- [`AGENTS.md`](AGENTS.md) — 架构地图、不变量、配方与踩坑清单。开始改代码前先看它。
 - [`UPDATE.md`](UPDATE.md) — chronological changelog of every change.
 - [`todolist.md`](todolist.md) — roadmap (P1–P7 status) and the operations
   checklist for going live (secrets, provider setup, acceptance).
