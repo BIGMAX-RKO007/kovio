@@ -5,6 +5,23 @@
 
 ---
 
+## 2026-12-09 · 第 31 次更新（D1 集成清理修复 + 分支收敛）
+
+### 原因
+工程债修复后复跑 `npm run verify` 仍以 `ENOTEMPTY` 失败：Windows 上 `wrangler dev` 的 workerd 子进程未随 node 进程退出，临时状态目录无法删除。修复后合并特性分支并清理历史分支。
+
+### 内容
+- `test/integration/d1-integration.mjs`：Windows 下用 `taskkill /T /F` 结束整棵进程树，等待退出后再 `rmSync`（`maxRetries`）；清理失败仅告警，不再让已通过的门禁变红
+- 提交 `f9c5078` 并推送；`main` 快进合并至 `f9c5078` 后推送
+- 删除已合并分支：`feat/kv-storage`、`feat/i18n-seven-locale`；删除 4 个 12-03 生成的过期 Dependabot 分支
+- 远端与本地均收敛为单一 `main`
+
+### 结果
+- `npm run verify` 全流程 EXIT=0：Vitest 100 files / 1042 tests、`astro check` 0 errors、build、集成测试（reservations/refunds/media/menus/guest-access/shipping/api-keys/tax/D1）、Stripe 国家校验、MCP 检查全部通过
+- 未重新部署；线上仍为 `f7be875` 对应版本
+
+---
+
 ## 2026-12-09 · 第 30 次更新（todolist 增加运营侧待办执行区）
 
 ### 原因
