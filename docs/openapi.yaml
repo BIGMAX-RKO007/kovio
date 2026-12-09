@@ -1,0 +1,1433 @@
+openapi: 3.1.0
+info:
+  title: Kovio API
+  version: 1.0.0
+  description: |
+    Kovio（完整功能已交付）对外 HTTP 契约的**单一来源**：路径、参数、响应、错误码与
+    `todolist.md` §七 D1 路由清单一一对应；页面数据依赖（查询/字段/缺省值）另见
+    `docs/display-gate.md` D4 附录，不在本规范内。
+
+    通则：
+    - 金额均为整数最小单位（分）；货币代码小写（`usd`）。
+    - 页面路由带语言前缀（`/{locale}/...`，7 种：ja/en/de/fr/it/es/pt-BR）；
+      未带前缀且需要前缀的路径返回 302 到本地化路径（见 D1 前缀规则）。
+    - API 路由不分语言。受保护页面未登录 303→登录；受保护 API 未登录 401。
+    - 结算币种为店铺币种；显示币种 cookie（`POST /api/currency`）只影响展示。
+  contact:
+    name: Kovio
+  license:
+    name: MIT
+    url: https://github.com/BIGMAX-RKO007/kovio/blob/main/LICENSE
+servers:
+  - url: https://kovioshop.fanxiao.workers.dev
+    description: 生产
+  - url: http://127.0.0.1:8792
+    description: 本地夹具预览（preview:display）
+tags:
+  - name: Storefront
+    description: 商店前台页面（本地化，/ja 默认）
+  - name: Account
+    description: 买家账户（magic-link 登录、地址簿）
+  - name: Order
+    description: 订单确认、状态轮询与数字交付下载
+  - name: Admin
+    description: 管理后台页面与管理 API（admin_session cookie 鉴权）
+  - name: SiteFiles
+    description: 站点文件与静态资产（无语言前缀）
+  - name: Catalog
+    description: 公共只读目录 API
+  - name: Service
+    description: HMAC 签名服务 API（只读）
+  - name: Cart
+    description: 购物车（cookie 状态）
+  - name: Checkout
+    description: 结账（表单流 + JSON agent 流）与支付轨分发
+  - name: Webhooks
+    description: 支付 webhook 回调与验签/幂等口径
+  - name: System
+    description: 健康检查与部署内部端点
+security:
+  - adminSession: []
+components:
+  securitySchemes:
+    adminSession:
+      type: apiKey
+      in: cookie
+      name: admin_session
+      description: 管理员会话（本地密码登录签发，AUTH_SECRET 签名）。
+    customerSession:
+      type: apiKey
+      in: cookie
+      name: customer_session
+      description: 买家会话（magic-link 验证后签发，30 天）。
+    kovioKeyId:
+      type: apiKey
+      in: header
+      name: x-kovio-key-id
+      description: 服务 API 密钥 ID（配合 x-kovio-timestamp / x-kovio-nonce / x-kovio-signature 头，见 /api/service/products）。
+    stripeSignature:
+      type: apiKey
+      in: header
+      name: stripe-signature
+      description: Stripe webhook 签名（t=...,v1=...，constructEventAsync 验签）。
+    deployPurgeAuth:
+      type: apiKey
+      in: header
+      name: authorization
+      description: 部署缓存清理的短时 HMAC（scripts/deploy.mjs 签名）。
+  parameters:
+    Locale:
+      name: locale
+      in: path
+      required: true
+      description: 语言前缀（默认 ja）
+      schema:
+        type: string
+        enum: [ja, en, de, fr, it, es, pt-BR]
+        default: ja
+    Slug:
+      name: slug
+      in: path
+      required: true
+      schema: { type: string }
+    Token:
+      name: token
+      in: path
+      required: true
+      description: 订单能力令牌（checkout 签发的 token，非 public_id）
+      schema: { type: string }
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    BadRequest:
+      description: 参数错误
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorBody' }
+    Unauthorized:
+      description: 未认证（页面登录跳转之外的 API 面）
+      content:
+        text/plain:
+          schema: { type: string }
+    Forbidden:
+      description: 无权限 / 跨站表单（403）
+      content:
+        text/plain:
+          schema: { type: string }
+    NotFound:
+      description: 不存在
+      content:
+        text/plain:
+          schema: { type: string, example: Not found }
+    RedirectToLogin:
+      description: 未登录，303 跳转管理员登录页
+      headers:
+        Location:
+          schema: { type: string, example: /admin/login }
+    RedirectLocale:
+      description: 302 跳转到带 locale 前缀的等价路径（保留 query）
+      headers:
+        Location:
+          schema: { type: string, example: /ja/products }
+    ValidationFailed:
+      description: 校验/业务拒绝（含 reason 与可重试目录）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorBody' }
+    Html:
+      description: 页面（text/html）
+      content:
+        text/html:
+          schema: { type: string }
+  schemas:
+    Money:
+      type: object
+      required: [amount, cents, currency]
+      properties:
+        amount: { type: number, description: 主单位金额（展示用） }
+        cents: { type: integer, description: 最小单位（分） }
+        currency: { type: string, example: usd }
+    ProductSummary:
+      type: object
+      properties:
+        slug: { type: string }
+        name: { type: string }
+        price: { $ref: '#/components/schemas/Money' }
+        image: { type: string, format: uri, description: 绝对链接（canonical origin） }
+        url: { type: string, format: uri }
+        categories:
+          type: array
+          items: { type: string }
+    ProductListResponse:
+      type: object
+      required: [products, total, limit, offset]
+      properties:
+        products:
+          type: array
+          items: { $ref: '#/components/schemas/ProductSummary' }
+        total: { type: integer }
+        limit: { type: integer }
+        offset: { type: integer }
+    ErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        reason: { type: string, description: 机器可读原因（destination/missing_weight 等） }
+        available_methods:
+          type: array
+          items: { type: string }
+        items:
+          type: array
+          items: { type: object, additionalProperties: true }
+    HealthResponse:
+      type: object
+      required: [status, db, latency_ms, time]
+      properties:
+        status: { type: string, enum: [ok, error] }
+        db: { type: string, enum: [ok, down] }
+        latency_ms: { type: integer }
+        time: { type: string, format: date-time }
+    ShipTo:
+      type: object
+      required: [email, name, line1, city, postal, country]
+      properties:
+        email: { type: string, format: email }
+        name: { type: string }
+        line1: { type: string }
+        line2: { type: ['string', 'null'] }
+        city: { type: string }
+        state: { type: ['string', 'null'] }
+        postal: { type: string }
+        country: { type: string, description: ISO 3166-1 alpha-2 大写（站内轨道唯一配送/计税目的地） }
+    CheckoutJsonRequest:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [quantity]
+            properties:
+              slug: { type: string, description: 与 product_id 二选一 }
+              product_id: { type: string, description: prod_ 公共 ID（优先于 slug） }
+              quantity: { type: integer, minimum: 1 }
+              variant_id: { type: string, description: var_ 公共 ID（商品有变体时必填） }
+              extra_ids:
+                type: array
+                items: { type: string, description: xtra_ 公共 ID }
+        method:
+          type: string
+          enum: [stripe, lightning, opennode, demo]
+          description: 省略时用店铺默认轨道
+        ship_to:
+          $ref: '#/components/schemas/ShipTo'
+          description: 含实物时必填；纯数字可省略（站内轨道固定税率 0、卡轨道保留 Stripe Tax 设置）
+    CheckoutResponse:
+      type: object
+      properties:
+        method: { type: string }
+        available_methods:
+          type: array
+          items: { type: string }
+        flow: { type: string, enum: [redirect, invoice] }
+        checkout_url: { type: string, format: uri }
+        order_status_url: { type: string, description: 订单状态轮询 URL（能力令牌，勿外泄） }
+        order_public_id: { type: string }
+        currency: { type: string }
+        subtotal_cents: { type: integer }
+        tax_cents: { type: integer }
+        tax_inclusive: { type: boolean }
+        tax_rate_bps: { type: ['integer', 'null'] }
+        shipping_cents: { type: integer }
+        shipping_label: { type: string }
+        total_cents: { type: integer, description: 站内预选运费时的预计合计 }
+        lightning:
+          type: object
+          properties:
+            invoice: { type: string, description: BOLT11 }
+            amount_sat: { type: integer }
+            payment_hash: { type: string }
+            expires_at: { type: string, format: date-time }
+        items:
+          type: array
+          items: { type: object, additionalProperties: true }
+        note: { type: string }
+    OrderStatusResponse:
+      type: object
+      properties:
+        status: { type: string, description: confirming | paid | ... }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              item_public_id: { type: string }
+              download_url: { type: ['string', 'null'] }
+    StripeWebhookEvent:
+      type: object
+      description: Stripe 事件原文（以 Stripe 官方 schema 为准；本店只读取 data.object）
+      properties:
+        id: { type: string }
+        type: { type: string }
+        data:
+          type: object
+          properties:
+            object: { type: object, additionalProperties: true }
+    LightningWebhookPayload:
+      type: object
+      required: [payment_hash]
+      properties:
+        payment_hash: { type: string }
+        paid: { type: boolean }
+    OpenNodeWebhookForm:
+      type: object
+      required: [id, hashed_order]
+      properties:
+        id: { type: string, description: OpenNode 订单 id }
+        hashed_order: { type: string, description: "HMAC-SHA256(api_key, id) 小写 hex" }
+        status: { type: string }
+    FreeForm:
+      type: object
+      additionalProperties: true
+      description: 管理端表单镜像字段（以对应 Admin 表单为准）
+paths:
+  /{locale}:
+    parameters: [{ $ref: '#/components/parameters/Locale' }]
+    get:
+      operationId: getHome
+      tags: [Storefront]
+      summary: 首页（关键页）
+      responses: { '200': { $ref: '#/components/responses/Html' }, '302': { $ref: '#/components/responses/RedirectLocale' } }
+  /{locale}/products:
+    parameters: [{ $ref: '#/components/parameters/Locale' }]
+    get:
+      operationId: getProductListPage
+      tags: [Storefront]
+      summary: 商品列表页（关键页）
+      responses: { '200': { $ref: '#/components/responses/Html' } }
+  /{locale}/products/{slug}:
+    parameters: [{ $ref: '#/components/parameters/Locale' }, { $ref: '#/components/parameters/Slug' }]
+    get:
+      operationId: getProductPage
+      tags: [Storefront]
+      summary: 商品详情页（关键页）— 含税提示、规格/附件、售罄与缺图状态
+      responses: { '200': { $ref: '#/components/responses/Html' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /{locale}/product/{slug}:
+    parameters: [{ $ref: '#/components/parameters/Locale' }, { $ref: '#/components/parameters/Slug' }]
+    get:
+      operationId: getLegacyProductRedirect
+      tags: [Storefront]
+      summary: 旧单数路由（永久重定向 stub）
+      responses:
+        '301':
+          description: 跳转到 /{locale}/products/{slug}（保留 query）
+          headers: { Location: { schema: { type: string } } }
+  /{locale}/categories/{slug}:
+    parameters: [{ $ref: '#/components/parameters/Locale' }, { $ref: '#/components/parameters/Slug' }]
+    get:
+      operationId: getCategoryPage
+      tags: [Storefront]
+      summary: 分类页
+      responses: { '200': { $ref: '#/components/responses/Html' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /{locale}/category/{slug}:
+    parameters: [{ $ref: '#/components/parameters/Locale' }, { $ref: '#/components/parameters/Slug' }]
+    get:
+      operationId: getLegacyCategoryRedirect
+      tags: [Storefront]
+      summary: 旧单数分类路由（永久重定向 stub）
+      responses:
+        '301':
+          description: 跳转到 /{locale}/categories/{slug}
+          headers: { Location: { schema: { type: string } } }
+  /{locale}/search:
+    parameters: [{ $ref: '#/components/parameters/Locale' }]
+    get:
+      operationId: getSearchPage
+      tags: [Storefront]
+      summary: 搜索页
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema: { type: string }
+      responses: { '200': { $ref: '#/components/responses/Html' } }
+  /{locale}/cart:
+    parameters: [{ $ref: '#/components/parameters/Locale' }]
+    get:
+      operationId: getCartPage
+      tags: [Storefront]
+      summary: 购物车页（关键页；空车亦 200）
+      responses: { '200': { $ref: '#/components/responses/Html' } }
+  /{locale}/checkout:
+    parameters: [{ $ref: '#/components/parameters/Locale' }]
+    get:
+      operationId: getCheckoutPage
+      tags: [Checkout]
+      summary: 站内结账页（关键页）— 地址→运费两步；纯数字为邮箱单步
+      parameters:
+        - name: method
+          in: query
+          required: false
+          schema: { type: string, enum: [lightning, opennode, demo] }
+        - name: product_id
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/Html' }
+        '303':
+          description: 空车或轨道不可用 → /{locale}/cart
+          headers: { Location: { schema: { type: string } } }
+    post:
+      operationId: postCheckoutPage
+      tags: [Checkout]
+      summary: 站内结账表单提交（地址步 → 运费步；运费步提交 → 303 到支付轨）
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses:
+        '200': { description: 运费步渲染（含税行/免邮/不可配送/超重/缺重量等状态） }
+        '303':
+          description: 跳转支付轨（/pay 或轨方 URL）
+          headers: { Location: { schema: { type: string } } }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /{locale}/express:
+    parameters: [{ $ref: '#/components/parameters/Locale' }]
+    get:
+      operationId: getExpressPage
+      tags: [Checkout]
+      summary: 快捷购买中间页（多为 303 分发）
+      responses:
+        '303':
+          description: 空车→购物车；商品无效→首页；售罄→商品页 ?error=；有效→结账页
+          headers: { Location: { schema: { type: string } } }
+    post:
+      operationId: postExpressPage
+      tags: [Checkout]
+      summary: 快捷购买表单提交 → 303 到结账页/购物车
+      responses:
+        '303':
+          description: 见 summary
+          headers: { Location: { schema: { type: string } } }
+  /{locale}/account:
+    parameters: [{ $ref: '#/components/parameters/Locale' }]
+    get:
+      operationId: getAccountPage
+      tags: [Account]
+      summary: 账户首页
+      security: [{ customerSession: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Html' }
+        '303':
+          description: 未登录→登录页；Accounts 功能关闭→首页
+          headers: { Location: { schema: { type: string } } }
+  /{locale}/account/login:
+    parameters: [{ $ref: '#/components/parameters/Locale' }]
+    get:
+      operationId: getAccountLoginPage
+      tags: [Account]
+      summary: 买家登录页（邮箱 magic-link）
+      responses:
+        '200': { $ref: '#/components/responses/Html' }
+        '303':
+          description: 已登录→账户页；功能关闭→首页
+          headers: { Location: { schema: { type: string } } }
+    post:
+      operationId: postAccountLogin
+      tags: [Account]
+      summary: 请求登录链接（始终成功语义，不泄漏注册状态）
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { type: object, properties: { email: { type: string } } }
+      responses: { '303': { description: 渲染已发送提示并（DEV 时）控制台输出链接 } }
+  /{locale}/account/addresses:
+    parameters: [{ $ref: '#/components/parameters/Locale' }]
+    get:
+      operationId: getAccountAddresses
+      tags: [Account]
+      summary: 地址簿
+      security: [{ customerSession: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Html' }
+        '303':
+          description: 未登录→登录页
+          headers: { Location: { schema: { type: string } } }
+    post:
+      operationId: postAccountAddresses
+      tags: [Account]
+      summary: 保存/设默认/删除地址 → 303 回本页并带结果参数
+      security: [{ customerSession: [] }]
+      responses:
+        '303':
+          description: 跳转本页 ?saved=|?default=|?deleted=
+          headers: { Location: { schema: { type: string } } }
+  /{locale}/account/verify:
+    parameters: [{ $ref: '#/components/parameters/Locale' }]
+    get:
+      operationId: getAccountVerify
+      tags: [Account]
+      summary: 消费 magic-link（种 cookie 后 303 到账户）
+      parameters:
+        - name: token
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '303':
+          description: 有效→/{locale}/account；无效/过期→/{locale}/account/login?error=expired；功能关闭→首页
+          headers: { Location: { schema: { type: string } } }
+  /{locale}/account/logout:
+    parameters: [{ $ref: '#/components/parameters/Locale' }]
+    get:
+      operationId: getAccountLogout
+      tags: [Account]
+      summary: 清除买家 cookie
+      security: [{ customerSession: [] }]
+      responses:
+        '303':
+          description: → /{locale}/
+          headers: { Location: { schema: { type: string } } }
+  /{locale}/order/{token}:
+    parameters: [{ $ref: '#/components/parameters/Locale' }, { $ref: '#/components/parameters/Token' }]
+    get:
+      operationId: getOrderPage
+      tags: [Order]
+      summary: 订单确认页（关键页；token 为能力凭证）
+      responses:
+        '200': { $ref: '#/components/responses/Html' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /{locale}/order/{token}/status:
+    parameters: [{ $ref: '#/components/parameters/Locale' }, { $ref: '#/components/parameters/Token' }]
+    get:
+      operationId: getOrderStatus
+      tags: [Order]
+      summary: 订单状态轮询（JSON）
+      responses:
+        '200':
+          description: 状态 JSON
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderStatusResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /{locale}/order/{token}/download/{itemPublicId}:
+    parameters:
+      - { $ref: '#/components/parameters/Locale' }
+      - { $ref: '#/components/parameters/Token' }
+      - name: itemPublicId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: downloadDeliverable
+      tags: [Order]
+      summary: 数字交付下载
+      responses:
+        '200':
+          description: "文件流（Content-Disposition: attachment）"
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    options:
+      operationId: downloadOptions
+      tags: [Order]
+      summary: 预检（204，private 头）
+      responses: { '204': { description: 无内容 } }
+  /{locale}/pay/{publicId}:
+    parameters:
+      - { $ref: '#/components/parameters/Locale' }
+      - name: publicId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getPayPage
+      tags: [Checkout]
+      summary: 支付页（关键页；Demo/Lightning 发票页，过期终态渲染 expired 标题）
+      responses:
+        '200': { $ref: '#/components/responses/Html' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: postPayPage
+      tags: [Checkout]
+      summary: Demo 轨结算表单（outcome=approve|decline）
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                outcome: { type: string, enum: [approve, decline] }
+                email: { type: string }
+      responses:
+        '303':
+          description: approve→订单页；decline→本页 declined 态
+          headers: { Location: { schema: { type: string } } }
+  /{locale}/pages/{slug}:
+    parameters: [{ $ref: '#/components/parameters/Locale' }, { $ref: '#/components/parameters/Slug' }]
+    get:
+      operationId: getContentPage
+      tags: [Storefront]
+      summary: CMS 页面（已发布 200；草稿/未知 404+no-store 纯文本）
+      responses:
+        '200': { $ref: '#/components/responses/Html' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /404:
+    get:
+      operationId: getNotFoundPage
+      tags: [Storefront]
+      summary: 404 页本体
+      responses: { '404': { $ref: '#/components/responses/Html' } }
+  /payment-setup:
+    get:
+      operationId: getPaymentSetupPage
+      tags: [Storefront]
+      summary: 店主支付设置引导页（无语言前缀）
+      responses: { '200': { $ref: '#/components/responses/Html' } }
+  /partials/cart:
+    get:
+      operationId: getCartPartial
+      tags: [Storefront]
+      summary: 购物车抽屉片段（依赖购物车 cookie，private, no-store）
+      responses: { '200': { $ref: '#/components/responses/Html' } }
+  /partials/cart-count:
+    get:
+      operationId: getCartCountPartial
+      tags: [Storefront]
+      summary: 购物车数量片段
+      responses:
+        '200':
+          description: JSON 计数
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [count]
+                properties: { count: { type: integer } }
+  /images/{key}:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        description: 媒体 key（rest：可含多级路径，如 media/x.svg）
+        schema: { type: string }
+    get:
+      operationId: getImage
+      tags: [Storefront]
+      summary: 媒体图片服务（img/ 前缀）
+      responses:
+        '200':
+          description: 图片（immutable 长缓存）
+          content:
+            image/*:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin:
+    get:
+      operationId: getAdminHome
+      tags: [Admin]
+      summary: 后台仪表盘（关键页之一后台面）
+      security: [{ adminSession: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Html' }
+        '303': { $ref: '#/components/responses/RedirectToLogin' }
+  /admin/login:
+    get:
+      operationId: getAdminLogin
+      tags: [Admin]
+      summary: 管理员登录页
+      responses:
+        '200': { $ref: '#/components/responses/Html' }
+        '303':
+          description: 已登录→/admin；未设密码→/admin/setup
+          headers: { Location: { schema: { type: string } } }
+    post:
+      operationId: postAdminLogin
+      tags: [Admin]
+      summary: 密码登录
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { type: object, properties: { password: { type: string, format: password } } }
+      responses:
+        '303':
+          description: 成功→/admin
+          headers: { Location: { schema: { type: string } } }
+        '200': { description: 失败回显（页内错误） }
+  /admin/setup:
+    get:
+      operationId: getAdminSetup
+      tags: [Admin]
+      summary: 初始化向导（仅未设密码时 200；夹具已设密码时 303→登录）
+      responses:
+        '200': { $ref: '#/components/responses/Html' }
+        '303':
+          description: 已设置密码→/admin/login
+          headers: { Location: { schema: { type: string } } }
+    post:
+      operationId: postAdminSetup
+      tags: [Admin]
+      summary: 提交设置管理员密码（PBKDF2 入库）→303 /admin/login
+      responses:
+        '303':
+          description: 设置成功跳转
+          headers: { Location: { schema: { type: string } } }
+  /admin/logout:
+    get:
+      operationId: getAdminLogout
+      tags: [Admin]
+      summary: 清除管理员 cookie → 303 登录页
+      responses:
+        '303':
+          description: → /admin/login
+          headers: { Location: { schema: { type: string } } }
+  /admin/products:
+    get:
+      operationId: getAdminProducts
+      tags: [Admin]
+      summary: 商品列表（分页/搜索见页面参数）
+      security: [{ adminSession: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Html' }
+        '303': { $ref: '#/components/responses/RedirectToLogin' }
+  /admin/products/new:
+    get:
+      operationId: getAdminProductNew
+      tags: [Admin]
+      summary: 新建商品
+      security: [{ adminSession: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Html' }
+        '303': { $ref: '#/components/responses/RedirectToLogin' }
+  /admin/products/{id}/edit:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: getAdminProductEdit
+      tags: [Admin]
+      summary: 编辑商品（768 抽查固定页之一）
+      security: [{ adminSession: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Html' }
+        '303': { $ref: '#/components/responses/RedirectToLogin' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/categories:
+    get:
+      operationId: getAdminCategories
+      tags: [Admin]
+      summary: 分类列表
+      security: [{ adminSession: [] }]
+      responses: { '200': { $ref: '#/components/responses/Html' }, '303': { $ref: '#/components/responses/RedirectToLogin' } }
+  /admin/categories/new:
+    get:
+      operationId: getAdminCategoryNew
+      tags: [Admin]
+      summary: 新建分类
+      security: [{ adminSession: [] }]
+      responses: { '200': { $ref: '#/components/responses/Html' }, '303': { $ref: '#/components/responses/RedirectToLogin' } }
+  /admin/categories/{id}/edit:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: getAdminCategoryEdit
+      tags: [Admin]
+      summary: 编辑分类
+      security: [{ adminSession: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Html' }
+        '303': { $ref: '#/components/responses/RedirectToLogin' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/customers:
+    get:
+      operationId: getAdminCustomers
+      tags: [Admin]
+      summary: 客户列表
+      security: [{ adminSession: [] }]
+      responses: { '200': { $ref: '#/components/responses/Html' }, '303': { $ref: '#/components/responses/RedirectToLogin' } }
+  /admin/customers/{email}:
+    parameters:
+      - name: email
+        in: path
+        required: true
+        schema: { type: string, format: email }
+    get:
+      operationId: getAdminCustomerDetail
+      tags: [Admin]
+      summary: 客户详情（按邮箱）
+      security: [{ adminSession: [] }]
+      responses: { '200': { $ref: '#/components/responses/Html' }, '303': { $ref: '#/components/responses/RedirectToLogin' } }
+  /admin/orders:
+    get:
+      operationId: getAdminOrders
+      tags: [Admin]
+      summary: 订单列表（空列表态为 G4 基准前置）
+      security: [{ adminSession: [] }]
+      responses: { '200': { $ref: '#/components/responses/Html' }, '303': { $ref: '#/components/responses/RedirectToLogin' } }
+  /admin/orders/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: getAdminOrderDetail
+      tags: [Admin]
+      summary: 订单详情（关键页；退款/通知状态/金额对账区；768 抽查固定页之一）
+      security: [{ adminSession: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Html' }
+        '303': { $ref: '#/components/responses/RedirectToLogin' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/orders/export.csv:
+    get:
+      operationId: exportOrdersCsv
+      tags: [Admin]
+      summary: 订单 CSV 导出（小计按 tax_inclusive 反推，见 D4 附录）
+      security: [{ adminSession: [] }]
+      responses:
+        '200':
+          description: text/csv 下载
+          content:
+            text/csv:
+              schema: { type: string }
+        '303': { $ref: '#/components/responses/RedirectToLogin' }
+  /admin/media:
+    get:
+      operationId: getAdminMedia
+      tags: [Admin]
+      summary: 媒体库
+      security: [{ adminSession: [] }]
+      responses: { '200': { $ref: '#/components/responses/Html' }, '303': { $ref: '#/components/responses/RedirectToLogin' } }
+  /admin/pages:
+    get:
+      operationId: getAdminPages
+      tags: [Admin]
+      summary: 页面列表
+      security: [{ adminSession: [] }]
+      responses: { '200': { $ref: '#/components/responses/Html' }, '303': { $ref: '#/components/responses/RedirectToLogin' } }
+  /admin/pages/new:
+    get:
+      operationId: getAdminPageNew
+      tags: [Admin]
+      summary: 新建页面
+      security: [{ adminSession: [] }]
+      responses: { '200': { $ref: '#/components/responses/Html' }, '303': { $ref: '#/components/responses/RedirectToLogin' } }
+  /admin/pages/{id}/edit:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: getAdminPageEdit
+      tags: [Admin]
+      summary: 编辑页面
+      security: [{ adminSession: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Html' }
+        '303': { $ref: '#/components/responses/RedirectToLogin' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/navigation:
+    get:
+      operationId: getAdminNavigation
+      tags: [Admin]
+      summary: 导航菜单管理
+      security: [{ adminSession: [] }]
+      responses: { '200': { $ref: '#/components/responses/Html' }, '303': { $ref: '#/components/responses/RedirectToLogin' } }
+  /admin/settings:
+    get:
+      operationId: getAdminSettingsPage
+      tags: [Admin]
+      summary: 设置（Payments/Email/Features 等卡片）
+      security: [{ adminSession: [] }]
+      responses: { '200': { $ref: '#/components/responses/Html' }, '303': { $ref: '#/components/responses/RedirectToLogin' } }
+    post:
+      operationId: postAdminSettingsPage
+      tags: [Admin]
+      summary: 保存设置表单 → 303 回本页
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses:
+        '303':
+          description: 保存成功重定向
+          headers: { Location: { schema: { type: string } } }
+  /admin/shipping:
+    get:
+      operationId: getAdminShippingPage
+      tags: [Admin]
+      summary: 运费配置（zones/rates；损坏文档时横幅 + 指纹重建）
+      security: [{ adminSession: [] }]
+      responses: { '200': { $ref: '#/components/responses/Html' }, '303': { $ref: '#/components/responses/RedirectToLogin' } }
+    post:
+      operationId: postAdminShippingPage
+      tags: [Admin]
+      summary: 保存运费配置（revision 乐观并发）→ 303 或错误回显
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses:
+        '303':
+          description: 保存成功重定向
+          headers: { Location: { schema: { type: string } } }
+        '200': { description: 校验错误回显页 }
+  /admin/tax:
+    get:
+      operationId: getAdminTaxPage
+      tags: [Admin]
+      summary: 税务配置（固定税率表 + 无 JS Preview；损坏文档时横幅）
+      security: [{ adminSession: [] }]
+      responses: { '200': { $ref: '#/components/responses/Html' }, '303': { $ref: '#/components/responses/RedirectToLogin' } }
+    post:
+      operationId: postAdminTaxPage
+      tags: [Admin]
+      summary: 税务表单提交（save/preview/add_rows/replace 动作；无 JS 可用）
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses:
+        '303':
+          description: 保存成功 → /admin/tax?saved=1
+          headers: { Location: { schema: { type: string } } }
+        '200': { description: Preview 结果或校验错误回显 }
+  /admin/api-keys:
+    get:
+      operationId: getAdminApiKeysPage
+      tags: [Admin]
+      summary: API Keys 管理（明文仅创建时显示一次）
+      security: [{ adminSession: [] }]
+      responses: { '200': { $ref: '#/components/responses/Html' }, '303': { $ref: '#/components/responses/RedirectToLogin' } }
+  /robots.txt:
+    get:
+      operationId: getRobots
+      tags: [SiteFiles]
+      summary: robots.txt（指向 canonical sitemap）
+      responses:
+        '200':
+          description: text/plain
+          content: { text/plain: { schema: { type: string } } }
+  /sitemap.xml:
+    get:
+      operationId: getSitemap
+      tags: [SiteFiles]
+      summary: 站点地图（仅已发布页面）
+      responses:
+        '200':
+          description: application/xml
+          content: { application/xml: { schema: { type: string } } }
+  /llms.txt:
+    get:
+      operationId: getLlmsTxt
+      tags: [SiteFiles]
+      summary: llms.txt（仅已发布页面）
+      responses:
+        '200':
+          description: text/plain
+          content: { text/plain: { schema: { type: string } } }
+  /favicon.ico:
+    get:
+      operationId: getFaviconIco
+      tags: [SiteFiles]
+      summary: 静态图标
+      responses: { '200': { description: 图片 } }
+  /favicon.svg:
+    get:
+      operationId: getFaviconSvg
+      tags: [SiteFiles]
+      summary: 静态图标
+      responses: { '200': { description: 图片 } }
+  /apple-touch-icon.png:
+    get:
+      operationId: getAppleTouchIcon
+      tags: [SiteFiles]
+      summary: 静态图标
+      responses: { '200': { description: 图片 } }
+  /apple-touch-icon-precomposed.png:
+    get:
+      operationId: getAppleTouchIconPrecomposed
+      tags: [SiteFiles]
+      summary: 静态图标
+      responses: { '200': { description: 图片 } }
+  /placeholder.png:
+    get:
+      operationId: getPlaceholderPng
+      tags: [SiteFiles]
+      summary: 缺图占位图
+      responses: { '200': { description: 图片 } }
+  /placeholder.svg:
+    get:
+      operationId: getPlaceholderSvg
+      tags: [SiteFiles]
+      summary: 缺图占位图
+      responses: { '200': { description: 图片 } }
+  /api/health:
+    get:
+      operationId: getHealth
+      tags: [System]
+      summary: 健康检查（D1 SELECT 1 探活）
+      responses:
+        '200':
+          description: 健康
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthResponse' }
+        '503':
+          description: 数据库不可达
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthResponse' }
+  /api/products:
+    get:
+      operationId: listPublicProducts
+      tags: [Catalog]
+      summary: 公共目录列表（q/limit/offset；绝对链接基于 canonical origin）
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema: { type: string }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 24 }
+        - name: offset
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: 目录列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProductListResponse' }
+  /api/products/{slug}:
+    parameters: [{ $ref: '#/components/parameters/Slug' }]
+    get:
+      operationId: getPublicProduct
+      tags: [Catalog]
+      summary: 公共商品详情
+      responses:
+        '200':
+          description: 商品详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProductSummary' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/service/products:
+    get:
+      operationId: listServiceProducts
+      tags: [Service]
+      summary: 签名服务目录（只读，private, no-store）
+      security: [{ kovioKeyId: [] }]
+      parameters:
+        - name: x-kovio-timestamp
+          in: header
+          required: true
+          schema: { type: string, description: Unix 秒，±300s 窗口 }
+        - name: x-kovio-nonce
+          in: header
+          required: true
+          schema: { type: string, description: 16–128 字符，15 分钟内不可重用 }
+        - name: x-kovio-signature
+          in: header
+          required: true
+          schema: { type: string, description: HMAC-SHA256 签名（见 serviceAuth/hmac 实现） }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 24 }
+        - name: offset
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: 目录列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProductListResponse' }
+        '401':
+          description: 签名/时间窗/nonce 不合法
+          content: { text/plain: { schema: { type: string } } }
+        '503':
+          description: SECRETS_KEK 未配置，服务认证不可用
+          content: { text/plain: { schema: { type: string } } }
+  /api/cart:
+    post:
+      operationId: postCart
+      tags: [Cart]
+      summary: 购物车增删改（表单；x-partial:1 时 204，否则 303→购物车页）
+      description: 字段：`_action`（add/update/remove）、`product_id`（prod_）、`variant_id`（var_）、`extra`（多次，xtra_）、`qty`、`key`（update/remove 的行键）。购物车关闭时拒绝变更（partial 返回 204）。
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses:
+        '204': { description: partial 成功（无正文） }
+        '303':
+          description: 跳转 /{locale}/cart
+          headers: { Location: { schema: { type: string } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/currency:
+    post:
+      operationId: postCurrency
+      tags: [Cart]
+      summary: 记忆显示币种（仅展示 cookie；结账仍用店铺币种）
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                currency: { type: string }
+                redirect: { type: string, description: 同源路径才采用，否则回首页 }
+      responses:
+        '303':
+          description: 回跳 redirect（同源校验后）
+          headers: { Location: { schema: { type: string } } }
+  /api/checkout:
+    get:
+      operationId: getCheckoutMethods
+      tags: [Checkout]
+      summary: 可用支付轨道与默认轨道
+      responses:
+        '200':
+          description: 轨道清单
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  available_methods: { type: array, items: { type: string } }
+                  default: { type: string }
+    post:
+      operationId: postCheckout
+      tags: [Checkout]
+      summary: 创建结账（JSON 走 agent 流返回 checkout_url；表单走页面流重定向）
+      description: |
+        站内轨道含税公式统一 `totalWithTax`；税基仅商品小计、运费不计税。
+        Stripe 轨道实收税额（`total_details.amount_tax`）为权威，固定税模式经
+        Session metadata（tax_inclusive/tax_rate_bps）回落订单。
+        含实物无 ship_to 返回 400；库存刚售罄 409；目的地不可达/缺重量 422（reason 区分）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CheckoutJsonRequest' }
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses:
+        '200':
+          description: JSON 流响应（表单流为 303）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckoutResponse' }
+        '303':
+          description: 表单流跳转支付轨
+          headers: { Location: { schema: { type: string } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: 库存刚售罄（可刷新重试）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /api/webhook:
+    post:
+      operationId: postStripeWebhookLegacy
+      tags: [Webhooks]
+      summary: Stripe webhook（默认单端点形态，与 /api/webhook/stripe 等价）
+      security: [{ stripeSignature: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StripeWebhookEvent' }
+      responses:
+        '200': { description: 已受理（text 'ok'） }
+        '400': { description: 验签失败（text 含原因） }
+  /api/webhook/{provider}:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        schema: { type: string, enum: [stripe, lightning, opennode] }
+    post:
+      operationId: postProviderWebhook
+      tags: [Webhooks]
+      summary: 按轨 webhook（每轨独立验签端点，企业多轨场景）
+      description: 未知/未配置轨道 404；验签失败 400；成功落单后 200。幂等：订单 provider_session_id 唯一 + 结算 claim 单次，重复投递不重复落单。
+      security: [{ stripeSignature: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses:
+        '200': { description: 已受理 }
+        '400': { description: 验签失败 }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/internal/cache-purge:
+    post:
+      operationId: postDeployCachePurge
+      tags: [System]
+      summary: 部署后跨版本缓存清理（短时 HMAC 签名头 authorization）
+      security: [{ deployPurgeAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '200': { description: 已清理 }
+        '401': { description: 签名无效 }
+  /api/admin/products:
+    post:
+      operationId: postAdminProduct
+      tags: [Admin]
+      summary: 新建/保存商品（Admin 表单镜像字段）
+      security: [{ adminSession: [] }]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses: { '200': { description: 已保存（JSON 或重定向，以页面表单为准） }, '303': { description: 重定向列表页 } }
+  /api/admin/products/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: postAdminProductById
+      tags: [Admin]
+      summary: 更新/删除商品
+      security: [{ adminSession: [] }]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses: { '200': { description: 已保存 }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/admin/products/{id}/images:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: postAdminProductImages
+      tags: [Admin]
+      summary: 商品图片增删排序
+      security: [{ adminSession: [] }]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses: { '200': { description: 已保存 } }
+  /api/admin/categories:
+    post:
+      operationId: postAdminCategory
+      tags: [Admin]
+      summary: 保存分类
+      security: [{ adminSession: [] }]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses: { '200': { description: 已保存 } }
+  /api/admin/categories/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: postAdminCategoryById
+      tags: [Admin]
+      summary: 更新/删除分类
+      security: [{ adminSession: [] }]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses: { '200': { description: 已保存 }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/admin/media:
+    get:
+      operationId: getAdminMediaList
+      tags: [Admin]
+      summary: 媒体列表（JSON）
+      security: [{ adminSession: [] }]
+      responses: { '200': { description: JSON 列表 }, '401': { $ref: '#/components/responses/Unauthorized' } }
+    post:
+      operationId: postAdminMedia
+      tags: [Admin]
+      summary: 上传媒体
+      security: [{ adminSession: [] }]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses: { '200': { description: 已保存 } }
+  /api/admin/media/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: postAdminMediaById
+      tags: [Admin]
+      summary: 更新/删除媒体（在用拒绝删除并回错）
+      security: [{ adminSession: [] }]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses: { '200': { description: 已保存 }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/admin/orders/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: postAdminOrderAction
+      tags: [Admin]
+      summary: 订单动作（发货/状态等表单动作）
+      security: [{ adminSession: [] }]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses: { '200': { description: 已处理 }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/admin/refunds:
+    post:
+      operationId: postAdminRefund
+      tags: [Admin]
+      summary: 登记退款（provider/手动外部；金额分、幂等键）
+      security: [{ adminSession: [] }]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses: { '200': { description: 已登记 }, '409': { description: 幂等键冲突返回既有结果 } }
+  /api/admin/pages:
+    post:
+      operationId: postAdminPage
+      tags: [Admin]
+      summary: 保存页面
+      security: [{ adminSession: [] }]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses: { '200': { description: 已保存 } }
+  /api/admin/pages/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: postAdminPageById
+      tags: [Admin]
+      summary: 更新/删除页面
+      security: [{ adminSession: [] }]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses: { '200': { description: 已保存 }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/admin/pages/preview:
+    post:
+      operationId: postAdminPagePreview
+      tags: [Admin]
+      summary: 页面 Markdown 预览（与前台同一 renderMarkdown，html:false）
+      security: [{ adminSession: [] }]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses: { '200': { description: 预览 HTML 片段 } }
+  /api/admin/navigation:
+    post:
+      operationId: postAdminNavigation
+      tags: [Admin]
+      summary: 保存导航菜单
+      security: [{ adminSession: [] }]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses: { '200': { description: 已保存 } }
+  /api/admin/translations:
+    post:
+      operationId: postAdminTranslations
+      tags: [Admin]
+      summary: 保存翻译覆盖（locale 文件缺省回退 en）
+      security: [{ adminSession: [] }]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses: { '200': { description: 已保存 } }
+  /api/admin/email/test:
+    post:
+      operationId: postAdminEmailTest
+      tags: [Admin]
+      summary: 发送测试邮件（走当前邮件 provider 配置）
+      security: [{ adminSession: [] }]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses: { '200': { description: 已受理 }, '503': { description: 邮件未配置 } }
+  /api/admin/search/reindex:
+    post:
+      operationId: postAdminSearchReindex
+      tags: [Admin]
+      summary: 重建搜索索引（FTS 读取侧）
+      security: [{ adminSession: [] }]
+      responses: { '200': { description: 已重建 } }
+  /api/admin/api-keys:
+    post:
+      operationId: postAdminApiKey
+      tags: [Admin]
+      summary: 创建/撤销 API Key（明文仅创建响应出现一次，落库为哈希）
+      security: [{ adminSession: [] }]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/FreeForm' }
+      responses: { '200': { description: JSON（创建含明文一次） } }
+webhooks:
+  stripeCheckout:
+    post:
+      operationId: webhookStripeCheckout
+      tags: [Webhooks]
+      summary: Stripe Checkout 事件（completed / async_payment_succeeded / expired / failed、charge.refunded）
+      security: [{ stripeSignature: [] }]
+      description: |
+        签名：`stripe-signature` 头用 webhook signing secret 做 constructEventAsync 验签（Workers 无 Node crypto，必须走异步验签）。
+        幂等与重放：事件 id 可重复投递——落单以 `provider_session_id` 唯一约束 + 预留结算 claim 保证只结算一次；重复/乱序事件为 no-op。未结算（async unpaid）不落单，等 async_payment_succeeded。
+        税额权威：`total_details.amount_tax`；固定税模式（tax_inclusive/tax_rate_bps）由 Session metadata 回读。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StripeWebhookEvent' }
+      responses:
+        '200': { description: 已受理 }
+        '400': { description: 验签失败 }
+  lightningPayment:
+    post:
+      operationId: webhookLightningPayment
+      tags: [Webhooks]
+      summary: Lightning 支付通知（LNbits/phoenixd）
+      description: |
+        无签名（LNbits webhook 为未签名 POST）——仅作提示，服务端向节点 `getIncoming` 复查为准，webhook 的 `paid` 字段不可信。
+        幂等：pending 已结算则忽略后续通知；发票过期不结算。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LightningWebhookPayload' }
+      responses:
+        '200': { description: 已受理（复查后结算或忽略） }
+  opennodePayment:
+    post:
+      operationId: webhookOpenNodePayment
+      tags: [Webhooks]
+      summary: OpenNode 支付回调（表单）
+      description: |
+        签名：表单字段 `hashed_order` 必须等于 `HMAC-SHA256(api_key, id)` 小写 hex，不匹配拒绝。
+        幂等：pending→order 单次结算，重复回调 no-op。
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/OpenNodeWebhookForm' }
+      responses:
+        '200': { description: 已受理 }
+        '400': { description: 签名或字段无效 }

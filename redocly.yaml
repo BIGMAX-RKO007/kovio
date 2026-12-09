@@ -1,0 +1,16 @@
+# Redocly lint config for docs/openapi.yaml.
+# Three recommended rules are disabled because this spec also documents HTML
+# page routes (not only JSON APIs):
+# - operation-4xx-response: page routes legitimately answer 200/301/303 only;
+#   real 4xx responses are documented per-operation where they exist.
+# - operation-2xx-response: redirect-only routes (301 stubs, 303 post/login
+#   flows) have no 2xx by design.
+# - no-ambiguous-paths: /{locale}/* vs /images/{key} is disambiguated at
+#   runtime by the locale enum (no `images` locale) and the middleware's
+#   NON_LOCALIZED exemption; see the /images/{key} description.
+extends:
+  - recommended
+rules:
+  operation-4xx-response: off
+  operation-2xx-response: off
+  no-ambiguous-paths: off
