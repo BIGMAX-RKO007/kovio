@@ -30,6 +30,12 @@ export async function purgeCacheTags(
   const normalized = normalizeCacheTags(tags);
   if (normalized.length === 0) return;
 
+  // Workers Cache disabled (cache.enabled=false): workerd exposes no purge
+  // API at all, and with no cache there is no stale content to invalidate —
+  // a no-op, not a failure. Without this guard every admin save returned 500
+  // after its D1 write ("purger.purge is not a function").
+  if (typeof purger?.purge !== 'function') return;
+
   try {
     const result = await purger.purge({ tags: normalized });
     if (result.success) return;
