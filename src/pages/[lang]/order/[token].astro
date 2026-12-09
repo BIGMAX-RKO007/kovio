@@ -41,6 +41,16 @@ Astro.response.headers.set('referrer-policy', 'no-referrer');
 if (order) clearCart(Astro.cookies);
 const items = order ? await listOrderItems(env.DB, order.id) : [];
 
+// Money breakdown for the buyer confirmation: line items are the charged unit
+// prices (tax-inclusive when the order's tax was included), so the displayed
+// subtotal backs the tax out in that mode and every row sums to the total.
+const goodsCents = items.reduce((sum, it) => sum + it.price_cents * it.quantity, 0);
+const orderTaxCents = order?.tax_cents ?? 0;
+const orderTaxInclusive = (order?.tax_inclusive ?? 0) === 1;
+const orderSubtotalCents = orderTaxInclusive ? Math.max(0, goodsCents - orderTaxCents) : goodsCents;
+const orderDiscountCents = order?.discount_cents ?? 0;
+const showShippingRow = (order?.shipping_cents ?? 0) > 0 || !!order?.shipping_label;
+
 // Customer reference: the ord_ token portion for new orders; legacy orders keep
 // showing their previously communicated calculated number.
 const orderRef = order
@@ -93,6 +103,33 @@ const shopHref = localizedPath(locale, catalogPath(Astro.locals.settings?.homePa
             </tbody>
           </table>
         </div>
+
+        {order && (
+          <dl class="mt-4 space-y-1 text-sm text-muted">
+            <div class="flex justify-between">
+              <dt>{t('store.cart.subtotal')}</dt>
+              <dd>{formatPrice(orderSubtotalCents, order.currency)}</dd>
+            </div>
+            {showShippingRow && (
+              <div class="flex justify-between">
+                <dt>{t('store.checkout.shipping')}{order.shipping_label ? ` · ${order.shipping_label}` : ''}</dt>
+                <dd>{order.shipping_cents > 0 ? formatPrice(order.shipping_cents, order.currency) : t('store.checkout.free')}</dd>
+              </div>
+            )}
+            {orderDiscountCents > 0 && (
+              <div class="flex justify-between">
+                <dt>{t('store.cart.discount')}</dt>
+                <dd>−{formatPrice(orderDiscountCents, order.currency)}</dd>
+              </div>
+            )}
+            {orderTaxCents > 0 && (
+              <div class="flex justify-between">
+                <dt>{orderTaxInclusive ? t('store.cart.tax_included') : t('store.cart.tax')}</dt>
+                <dd>{formatPrice(orderTaxCents, order.currency)}</dd>
+              </div>
+            )}
+          </dl>
+        )}
 
         <p class="mt-4 text-lg font-semibold">
           {t('store.order.total_line', {

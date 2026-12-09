@@ -48,9 +48,6 @@ const messages = {
   "store.cart.remove": "Remove",
   "store.cart.subtotal": "Subtotal",
   "store.cart.total": "Total",
-  "store.cart.tax": "Tax",
-  "store.cart.tax_included": "Tax included",
-  "store.cart.tax_note": "Prices may exclude import duties and taxes.",
   "store.cart.qty": "Qty",
   "store.cart.item": "Item",
   "store.cart.items": "items",
@@ -199,6 +196,10 @@ const messages = {
   "store.search.no_results": "No products match “{query}”. Try a different word.",
   "store.search.results": "{count} results for “{query}”",
   "store.search.no_matches": "No matches for “{query}” — showing results for {suggestion}.",
+  "store.cart.discount": "Discount",
+  "store.cart.tax": "Tax",
+  "store.cart.tax_included": "Tax included",
+  "store.cart.tax_note": "Prices may exclude import duties and taxes.",
 } as const;
 
 export default messages;

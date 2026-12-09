@@ -62,11 +62,11 @@
     "store.nav.menu": "Menù"
   },
   "es": {
-    "store.order.total_line": "Total: {amount}",
-    "store.error.code": "Error 404",
+    "store.order.total_line": "Importe total: {amount}",
+    "store.error.code": "Página no encontrada",
     "store.search.no_results": "Ningún producto coincide con «{query}». Prueba con otra palabra."
   },
   "pt-BR": {
-    "store.order.total_line": "Total: {amount}"
+    "store.order.total_line": "Total do pedido: {amount}"
   }
 }

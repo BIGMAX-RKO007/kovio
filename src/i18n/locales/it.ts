@@ -47,9 +47,6 @@ const messages = {
   "store.cart.remove": "Rimuovi",
   "store.cart.subtotal": "Importante somma prima del totale",
   "store.cart.total": "Totale",
-  "store.cart.tax": "Imposta",
-  "store.cart.tax_included": "Imposta inclusa",
-  "store.cart.tax_note": "I prezzi possono escludere dazi e imposte di importazione.",
   "store.cart.qty": "Quantità",
   "store.cart.item": "Articolo",
   "store.cart.items": "Itemi",
@@ -198,6 +195,10 @@ const messages = {
   "store.search.no_results": "Non ci sono prodotti che corrispondono a \"{query}\". Prova con una parola diversa.",
   "store.search.results": "{count} risultati per “{query}”",
   "store.search.no_matches": "Non trova risultati per {query} — mostrando risultati per {suggestion}.",
+  "store.cart.discount": "Sconto",
+  "store.cart.tax": "Imposta",
+  "store.cart.tax_included": "Imposta inclusa",
+  "store.cart.tax_note": "I prezzi possono escludere dazi e imposte di importazione.",
   "store.product.in_stock": "Disponibile",
 } as const;
 

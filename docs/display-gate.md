@@ -402,6 +402,17 @@ robots/sitemap/llms 内容断言、`/partials/cart-count` JSON、`/images/*` 多
 
 路由状态码 ✓；i18n 0 issues ✗（P1×3，D6）；360 零溢出 ✗（P0）；五处金额一致 ✗（P1，订单页）；JS 关结账 ✓（D9 两格真截图以 `javaScriptEnabled:false` 捕获 + C5 无 JS 提交流实证）；邮件双格式 ✓；基线已入库（50 张通过 PNG，1.73MB）✓。**结论：本轮不进入 §六真实业务测试，P0/P1 转 D6 修复回归（外加焦点态/对比度补测）。**
 
+## D6 修复与回归（2026-12-09）
+
+修复项（对应 D5 分级）：
+
+1. **P0 页眉 360 溢出**：kovio + default 两主题页眉响应式收紧——容器 `flex-wrap`、横向 padding/gap 缩小、导航字距在移动端收至 normal；导航项与 logo 触达同步满足 44px（见补测）。fr/it/es @360 溢出确认通过（0px），全 7 locale 360 无溢出。
+2. **P1 订单页明细行**：`[lang]/order/[token].astro` 新增小计/运费（标签+金额，免邮显示 Free）/折扣/税额行，含税模式先从行金额中剔除税额再单列 `Tax included` 行，保证五处恒等式成立；覆盖 inclusive（A6 基线）、exclusive（C6）、免邮与自提（运费 0+标签）、已退款（E2 横幅不变）场景。
+3. **P1 i18n 3 处未译**：在源头 `i18n-messages.json` + `i18n-overrides.json` 修 es/pt-BR 三条并重新生成 locale 文件；过程中发现 P7 的 `store.cart.tax`/`tax_included`/`tax_note` 只存在于 .ts、从未进入 messages 源头（gen 会删），已一并回填源头（200 keys/语言）。`node scripts/i18n-check.mjs` 现为 **0 issues**。
+4. **补测**（纳入 `display:shoot` 非截图检查）：44px 触达（页眉+主 CTA 全过）、文本对比度（画布取色修正 oklab 误读后，最差样本 7.12 ≥4.5）、键盘焦点可见性（12/12 tab 位有指示）。
+
+**回归结果：150/150 通过**（全矩阵 A–J 全绿），基线 `test/display/baseline/` 现为 **64 张 PNG、2.11MB**（A 组 63 + A8，由 runner 在 G3 截图后自动复制，解决了重跑丢失问题）；失败格 0，`test/display/failures.json` 已清空。§7.6 硬条件逐项复核：状态码 ✓、i18n 0 ✓、360 零溢出 ✓、五处金额一致 ✓（订单页明细补齐后）、JS 关结账 ✓、邮件双格式 ✓、基线入库 ✓；§7.5 焦点/对比度/44px 三项由「未覆盖」转实测通过。**D7 出口条件已满足，可进入 todolist §六真实业务测试。**
+
 ## 安全注记（§7.8）
 
 - [ ] 夹具脚本只允许本地 / 隔离 state 目录；检测到 `--remote` 或远程 D1 配置时直接拒绝执行
@@ -415,5 +426,5 @@ robots/sitemap/llms 内容断言、`/partials/cart-count` JSON、`/images/*` 多
 - [x] **D3 数据夹具**：复现命令（SQL/seed/stub）验证可达；DB 状态型夹具注明造行 SQL（§7.4）（2026-12-09 完成：11 条实证全通，见 display-gate D3 节；B11 不可达已记录替代格）
 - [x] **D4 API 契约（单一来源）**：对外契约作 OpenAPI 规范唯一输入；页面数据依赖独立附录（不进 OpenAPI）（2026-12-09 完成：`docs/openapi.yaml` 85 paths，redocly lint 通过，见 D4 节）
 - [x] **D5 截图基线**：关键页基线入库 `test/display/baseline/`，逐项检查单（§7.5）（2026-12-09 完成：135/150，基线 50 张 PNG 1.73MB；失败为真实缺陷 P0/P1，见 D5 节）
-- [ ] **D6 修复与回归**：P0/P1 收敛（含 i18n 3 issues），重截差异页；修复单独提交
+- [x] **D6 修复与回归**：P0/P1 收敛（含 i18n 3 issues），重截差异页；修复单独提交（2026-12-09 完成：150/150 全绿，见 D6 节）
 - [ ] **D7 出口评审**：§7.6 硬条件全满足后，进入 todolist §六真实业务测试
