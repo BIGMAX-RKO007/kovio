@@ -233,6 +233,84 @@
 
 150 ≤ 约 300 上限，余量留给 D5 差异页重截与 D6 回归，不再扩组。
 
+## D3 数据夹具与状态→命令表（2026-12-09）
+
+共享状态目录：`.wrangler/display-state`——`preview:display` 与夹具脚本共用同一 `--persist-to`（可用 `DISPLAY_STATE_DIR` 覆盖，两边须一致）。启动顺序：
+
+```sh
+npm run display:fixtures -- init     # 建库+种子+夹具（LOCAL ONLY，含 --remote 守卫）
+npm run display:stub                 # 假 LNbits（127.0.0.1:8793）
+npm run preview:display              # 生产形态预览（8792，固定夹具密钥，CANONICAL_ORIGIN=https://canonical.example）
+```
+
+批量实证：`node test/display/evidence.mjs`（直启同参数 worker 后逐状态 curl，输出见本节末尾）。
+
+生成命令（D0 遗留闭环）：
+
+```sh
+npm run display:fixtures -- admin-hash                                   # PBKDF2 哈希（默认夹具密码 display-fixture-password）
+npm run display:fixtures -- vault-key                                    # gcm$… 密文（默认 lnbits_api_key / 夹具 key）
+npm run display:fixtures -- customer-link buyer@example.com              # 打印 magic-link 验证 URL（F2/F3 登录用）
+```
+
+假 LNbits stub：`test/display/lnbits-stub.mjs`（`npm run display:stub`）。设置已写入隔离库：`lightning_backend=lnbits`、`lnbits_url=https://cloud.sandbox.v2.trae.cn:8793`、`enc:lnbits_api_key`（SECRETS_KEK 加密，夹具 KEK 与 `preview:display` 的 `--var` 一致）。固定发票：`payment_hash=displayfixturehash0001`，`payment_request` 为固定 BOLT11 字符串（见 stub 源码）。端点：`POST /api/v1/payments`（验 X-Api-Key 后返回固定发票）、`GET /api/v1/payments/:hash` → `{paid:false}`、`GET /healthz`。本地直连验证：`POST /api/v1/payments` 返回 `200 {payment_hash, payment_request}`（实测）。注意：worker 经 sandbox 域名回连本机 stub 的端到端 mint 未在本机环境实证（沙箱转发行为决定），渲染链路（settings+vault→轨道可用判定→两步表单）已证，D5 结账提交时再验 mint。
+
+### 状态 → 命令表（B/C/D/E1/E2/F2–F4/G4）
+
+前置均为 `init`（含 stub+preview 已启动，除注明）。命令简写：`F` = `npm run display:fixtures --`。
+
+| 组 | 前置命令 | 目标 URL | 预期可见结果 |
+|---|---|---|---|
+| B1 | `init` | `/ja/products/disp-digital-guide` | 200；数字交付说明（无运费行），加购可用 |
+| B2 | `init` | `/ja/products/sample-tee` | 200；商品名/价格正常（缺重量不在详情报错，阻断在结账 D6） |
+| B3 | `init` | `/ja/products/disp-sold-out-tee` | 200；Sold Out/売り切れ，加购禁用 |
+| B4 | `init` | `/ja/products/disp-long-name-item`（ja、de） | 200；长名不撑破布局 |
+| B5 | `init` | `/ja/products/disp-no-image-item` | 200；占位图兜底 |
+| B6 | `init` | `/ja/products` | 列表含长名商品行 |
+| B7 | `init` | `/ja/products` | 售罄商品带售罄标记 |
+| B8 | `F state empty-catalog` → 同上两页；后 `F state restore-catalog` | `/ja`、`/ja/products` | 空目录空态 |
+| B9 | 新浏览器上下文（无 cookie） | `/ja/cart` | 空购物车提示 |
+| B10 | 商品页加购（`disp-variant-tee` 选 Size L + Gift wrap）或 `POST /api/cart`（`x-partial:1`，product_id/variant_id/extra/qty） | `/ja/cart` | 两行合计正确 |
+| B11 | **不可达（记录）**：站内购物车无折扣输入/展示面（折扣仅 Stripe 托管页、订单 `discount_cents`、邮件与后台详情）→ **替代格**：`F state order-discounted` 后在后台订单详情看 Discount 行（实证见下） | `/admin/orders/:id` | Discount −500 行（替代格计 1 张，矩阵张数不变） |
+| C1 | `F tax exclusive` | `/ja/products/disp-variant-tee` | 另加税提示文案 |
+| C2 | `F tax zero` | 同上 | 0% 时税额为 0 |
+| C3 | `F tax unconfigured` | 同上 | 未配置国家 0 税（JP 无规则） |
+| C4 | `F tax exclusive` | `/ja/cart`（先加购） | 合计含独立税额行 |
+| C5 | `F tax exclusive` + 地址步 POST（JP） | `/ja/checkout` 运费步 | 独立税额行显示（实证见下） |
+| C6 | `F tax exclusive` 后 demo 下单结算 | `/ja/order/:token` | 订单页税额行（exclusive） |
+| C7 | `npm run display:email`（落盘 exclusive 回执断言已含） | `artifacts/display/runs/email/order-confirmation.html` | 税额行 + 订单链接 |
+| D1 | stub + preview 就绪 | `/ja/checkout?method=lightning&product_id=prod_00000000d1` | 邮箱单字段表单，无地址/运费字段（实证见下） |
+| D2 | `init`（JP 门槛 2501）| 买 `sample-tee`(2500) → JP 地址提交 | 运费行 500（未达免邮） |
+| D3 | 同上，买 `disp-threshold-mug`(2501) | `/ja/checkout` 运费步 | 免邮行（0） |
+| D4 | `F shipping limited` + 地址国家 BR 提交 | `/ja/checkout` | 不可配送错误文案 |
+| D5 | 买 `disp-heavy-crate`(2000g) + US 地址提交 | `/ja/checkout` | 超重错误文案 |
+| D6 | 买 `sample-tee`（无重量）+ US 地址提交 | `/ja/checkout` | 缺重量阻断提示 |
+| D7 | JP 地址提交 | `/ja/checkout` 运费步 | Pickup in store 选项出现 |
+| D8 | stub 停止（或返回错误）时提交运费步 | `/ja/checkout` | 支付不可用错误列表回显 |
+| D9 | 无 JS：`curl` 取结账原始 HTML（D5 用 Playwright `javaScriptEnabled:false` 截图） | `/ja/checkout?method=lightning&product_id=prod_00000000d4` | 地址输入/运费选项/提交按钮在原始 HTML 中齐全可用，无空白禁用态 |
+| E1 | `F state pay-expired`（打印 token URL） | `/ja/pay/:token` | 过期终态标题（expired_title） |
+| E2 | `F state order-refunded`（SQL 造行：status+external_refunded_cents） | `/ja/order/:token`（命令打印） | 已退款横幅（返金） |
+| F2 | `F customer-link buyer@example.com` → cookie 罐打开验证 URL | `/ja/account` | 已登录账户页（实证见下） |
+| F3 | 同上登录后 | `/ja/account/addresses` | 地址簿页面 |
+| F4 | 无 cookie 直接访问 | `/ja/account/verify` | 303 → `/ja/account/login?error=expired`（实证见下） |
+| G4 | 分项：`F state corrupt-tax` 后登录看横幅（实证）；税务 Preview/校验错误/API Key 明文一次/空订单列表/邮件重试（`F state email-retry`）在 D5 按矩阵截 | `/admin/tax`、`/admin/orders/:id` 等 | 横幅文案 "could not be read"；Preview 汇总区；校验错误行；key 明文单次 |
+
+### 可达性实证（2026-12-09，`node test/display/evidence.mjs` 实测输出）
+
+```
+STATE B3 sold-out PDP: HTTP 200 :: Sold Out
+STATE B1 digital PDP: HTTP 200 :: Digital Guide
+STATE D-rail two-step form: HTTP 200 :: line1Field=true countryField=true
+STATE D1 digital form: HTTP 200 :: emailField=true line1Field=false
+STATE C5 exclusive tax checkout: HTTP 200 :: 税
+STATE G4 corrupt-tax banner: HTTP 200 :: could not be read
+STATE B11-alt admin discount row: HTTP 200 :: Discount
+STATE E2 refunded order page: HTTP 200 :: 返金
+STATE F2 account home (logged in): HTTP 200 :: アカウント
+STATE F3 addresses (logged in): HTTP 200 :: 住所
+STATE F4 verify-expired: HTTP 303 :: location=http://127.0.0.1:8792/ja/account/login?error=expired
+```
+
 ## 安全注记（§7.8）
 
 - [ ] 夹具脚本只允许本地 / 隔离 state 目录；检测到 `--remote` 或远程 D1 配置时直接拒绝执行
@@ -243,7 +321,7 @@
 - [x] **D0 冻结范围**（本文，2026-12-09）
 - [x] **D1 路由清单**：从 `src/pages` 导出路由 + 预期状态码，写入本文（2026-12-09：52 pattern，关键页 8，见 D1 节）
 - [x] **D2 状态矩阵**：页面 × 状态 × 视口 × 语言格子，标注必测/抽查，先给预计截图数（2026-12-09 完成：预计 **150** 张，见 display-gate D2 节）
-- [ ] **D3 数据夹具**：复现命令（SQL/seed/stub）验证可达；DB 状态型夹具注明造行 SQL（§7.4）
+- [x] **D3 数据夹具**：复现命令（SQL/seed/stub）验证可达；DB 状态型夹具注明造行 SQL（§7.4）（2026-12-09 完成：11 条实证全通，见 display-gate D3 节；B11 不可达已记录替代格）
 - [ ] **D4 API 契约（单一来源）**：对外契约作 OpenAPI 规范唯一输入；页面数据依赖独立附录（不进 OpenAPI）
 - [ ] **D5 截图基线**：关键页基线入库 `test/display/baseline/`，逐项检查单（§7.5）
 - [ ] **D6 修复与回归**：P0/P1 收敛（含 i18n 3 issues），重截差异页；修复单独提交
