@@ -30,6 +30,7 @@ wrangler.jsonc.bak
 
 # Tooling artifacts
 .playwright-mcp/
+artifacts/display/runs/
 coverage/
 .overmind.sock
 
