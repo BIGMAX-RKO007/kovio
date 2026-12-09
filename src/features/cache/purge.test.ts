@@ -32,6 +32,10 @@ describe('Workers cache purge', () => {
     ]);
   });
 
+  it('is a no-op when the runtime exposes no purge API (Workers Cache disabled)', async () => {
+    await expect(purgeCacheTags(['shell'], {} as CachePurger)).resolves.toBeUndefined();
+  });
+
   it('throws when both purge attempts fail', async () => {
     const purge = vi.fn(async () => result(false));
     await expect(purgeCacheTags(['catalog'], { purge })).rejects.toThrow(
