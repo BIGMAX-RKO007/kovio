@@ -5,6 +5,22 @@
 
 ---
 
+## 2026-12-09 · 第 33 次更新（撤销误提交的文档批次）
+
+### 原因
+`dae9ff8`（README 重写 + scaffold 说明）与 `e934be0`（docs/api、development、operations）为误提交，用户要求删除，不并入主线。
+
+### 内容
+- `git revert` 依次撤销 `e934be0`、`dae9ff8`（`5a1cc5d`、`f14f6f0`）
+- README 恢复为原 717 行版本；删除 `docs/api.md`、`docs/development.md`、`docs/operations.md`
+- 保留 `todolist.md` 第七节「展示层验收」与本次更新记录
+
+### 结果
+- 工作区干净；仅文档变更，未部署
+- 撤销后 `UPDATE.md` 中并存重复的 29–31 编号属历史遗留，不影响内容
+
+---
+
 ## 2026-12-09 · 第 32 次更新（todolist 增加展示层验收门禁）
 
 ### 原因
@@ -67,37 +83,6 @@ P0–P10 代码侧已交付，剩余工作均为运营配置与真实验收，�
 ### 结果
 - 代码侧审批闭环完成；剩余为 Stripe 沙箱实发、远程迁移 0044、提交与部署（均待授权）
 - 仅文档变更；未提交、未部署、未操作远程 D1
-
----
-
-## 2026-12-09 · 第 33 次更新（开发文档补齐：API / 开发指南 / 运营手册）
-
-### 原因
-代码侧功能全部完成、剩余为配置与真实验收，先把开发文档补齐：原上游 README 的 API/MCP 章节随 README 重写移除，`docs/` 下也只有图片。
-
-### 内容
-- 新增 `docs/api.md`：健康检查、公共目录、HMAC 服务 API、购物车、结账（表单 + JSON，含 P7 税字段与错误语义）、订单状态轮询、webhooks、MCP 工具清单——按当前代码实现核对
-- 新增 `docs/development.md`：环境与两种本地运行方式、Local Explorer、日常循环与分层测试、迁移纪律、改动顺序、部署脚本与回滚、支付本地测试
-- 新增 `docs/operations.md`：把 todolist §六展开为可执行步骤（Worker 密钥复查 → Stripe → 税务沙箱 T08b/T08c → 邮件闭环 → 目录替换 → live 切换顺序与回滚）
-- README 文档索引补上三份新文档
-
-### 结果
-- 开发文档体系完整：README（总览）/ AGENTS（架构与不变量）/ docs 三件套（API、开发、运营）/ UPDATE（日志）/ todolist（排期与运营清单）；本条随 PR #7 一并合并
-
----
-
-## 2026-12-09 · 第 32 次更新（README 改为 Kovio 项目文档 + scaffold 门禁事实记录）
-
-### 原因
-合并后发现 README 仍是上游 minshop 内容；核查 git 历史确认 Kovio 版 README 从未被提交（当前 blob 与初始提交 `8fe0273` 相同，悬空对象亦无此文件），同时核实 `scaffold:check` 的沿革。
-
-### 内容
-- `README.md` 重写为 Kovio 项目文档：定位、线上地址、快速开始、命令表、支付/税务模块、项目文档索引（AGENTS/UPDATE/todolist/P6/P7 方案）、部署与密钥注意事项；保留 MIT 与 minshop 出处致谢
-- scaffold 事实：`create-minshop/` 自初始导入起从未入库；`scaffold:check` 于 `ebc0b76`（“verify-gate cleanup from update 16”）被摘出 verify 链，脚本定义悬空——属“移除门禁”，非本次会话改动
-- `todolist.md` 新增「待定 · Scaffold 包」决策项：恢复包并加回门禁，或删除悬空脚本，二选一单独处理
-
-### 结果
-- README 与当前项目（P1–P7 已落地形态）一致；scaffold 去向留待决策后单独执行，不影响 verify 全绿状态
 
 ---
 

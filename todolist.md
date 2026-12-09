@@ -88,7 +88,6 @@
 | **P8** | Inventory（单仓） | 🟢 | 已覆盖 | 单仓基础库存 + checkout reservation 即可 | ✅ 当前范围已满足；多级库存、多仓与库存转移不做 |
 | **P9** | Pricing（基础） | 🟢 | 已覆盖 | 基础价 + P2 多币种展示；统一 USD 结算可先满足跨境销售 | ✅ 当前范围已覆盖；PriceSet、Tier 与客户专属价不做 |
 | **P10** | Admin RBAC（单管理员） | 🟢 | 已覆盖 | 一人店只需要单管理员入口 | ✅ 沿用现有密码 / Cloudflare Access；多管理员与角色矩阵不做 |
-| 待定 | Scaffold 包（create-minshop） | ⚪ | — | 初始导入（`8fe0273`）即未包含 `create-minshop/`；`scaffold:check` 在 `ebc0b76` 被摘出 verify 链（脚本定义仍悬空引用不存在的目录） | ⬜ 二选一单独处理：若要维护脚手架分发，从上游 minshop 恢复包并适配后把 `scaffold:check` 加回 verify；否则删除悬空的 `scaffold:check` 脚本定义 |
 | 暂停 | Promotion Engine | 🟠 | — | 保留现有单一 promo code，暂不支持满减、买赠、品类限定等规则组合 | ⬜ 暂缓，不进入近期排期 |
 
 > **P6 待办附注（2026-12-08，稍后讨论）— ESP 选型与 Cloudflare Email Sending**
