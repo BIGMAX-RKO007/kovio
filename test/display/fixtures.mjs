@@ -119,9 +119,13 @@ async function init() {
   setSetting('tax_config', JSON.stringify(TAX_MODES.inclusive));
 
   // Display products (deterministic public IDs so documentation URLs are stable).
-  d1(`DELETE FROM product_variants WHERE product_id IN (SELECT id FROM products WHERE slug LIKE 'disp-%');
-      DELETE FROM product_extras WHERE product_id IN (SELECT id FROM products WHERE slug LIKE 'disp-%');
-      DELETE FROM products WHERE slug LIKE 'disp-%';`);
+  try {
+    d1(`DELETE FROM product_variants WHERE product_id IN (SELECT id FROM products WHERE slug LIKE 'disp-%');
+        DELETE FROM product_extras WHERE product_id IN (SELECT id FROM products WHERE slug LIKE 'disp-%');
+        DELETE FROM products WHERE slug LIKE 'disp-%';`);
+  } catch {
+    console.log('disp product cleanup skipped (referenced by existing fixture orders); keeping existing rows');
+  }
   const product = (id, slug, name, description, price, stock, extra = {}) => {
     const cols = Object.keys(extra);
     const colList = cols.length ? `, ${cols.join(', ')}` : '';
@@ -145,6 +149,15 @@ async function init() {
         SELECT id, 'xtra_00000000e1', 'Gift wrap', 150, 0 FROM products WHERE slug='disp-variant-tee'
         AND NOT EXISTS (SELECT 1 FROM product_extras WHERE public_id='xtra_00000000e1');`);
 
+  // CMS fixtures for F5/F6 + sitemap checks (published vs draft).
+  d1(`DELETE FROM menu_items WHERE location='footer' AND target_type='page' AND target_id IN (SELECT id FROM pages WHERE slug IN ('shipping','secret-draft'));
+      DELETE FROM pages WHERE slug IN ('shipping','secret-draft');
+      INSERT INTO pages (title, slug, body_markdown, published) VALUES ('Shipping Info', 'shipping', '## Shipping\n\nWe ship worldwide.', 1), ('Secret Draft', 'secret-draft', 'Not ready.', 0);
+      INSERT INTO menu_items (location, target_type, target_id, position) SELECT 'footer', 'page', id, 0 FROM pages WHERE slug='shipping';
+      INSERT INTO categories (name, slug) SELECT 'Apparel', 'apparel' WHERE NOT EXISTS (SELECT 1 FROM categories WHERE slug='apparel');
+      INSERT INTO product_categories (product_id, category_id) SELECT p.id, c.id FROM products p, categories c WHERE p.slug='sample-tee' AND c.slug='apparel'
+        AND NOT EXISTS (SELECT 1 FROM product_categories pc JOIN products p2 ON p2.id=pc.product_id JOIN categories c2 ON c2.id=pc.category_id WHERE p2.slug='sample-tee' AND c2.slug='apparel');`);
+
   console.log(`Display fixtures initialized (LOCAL state: ${STATE_DIR})`);
   console.log(`Admin fixture login: POST /admin/login password=${ADMIN_PASSWORD}`);
   console.log('Start the preview with: npm run preview:display');
@@ -154,6 +167,10 @@ async function init() {
 
 // Demo checkout against the running preview (used by pay-expired / order-refunded / email-retry).
 async function demoOrder({ settle = false } = {}) {
+  // Fixture orders accumulate reservations across a shoot run; restock the
+  // demo product so later states stay reachable.
+  d1(`UPDATE product_variants SET stock=100 WHERE public_id='var_00000000d1';
+      UPDATE products SET stock=100 WHERE slug='disp-variant-tee';`);
   const payload = {
     items: [{ slug: 'disp-variant-tee', quantity: 1, variant_id: 'var_00000000d1' }],
     method: 'demo',
@@ -229,6 +246,19 @@ async function main() {
         const o = await demoOrder({ settle: true });
         d1(`UPDATE orders SET status='refunded', external_refunded_cents=amount_total_cents WHERE public_id=${sqlStr(o.publicId)};`);
         console.log(`E2 order-refunded: ${PREVIEW_BASE}/ja/order/${o.token}`);
+        return;
+      }
+      if (arg === 'clear-orders') {
+        d1(`DELETE FROM order_notifications;
+            DELETE FROM refunds;
+            DELETE FROM order_items;
+            DELETE FROM order_item_ids;
+            DELETE FROM order_inventory_exceptions;
+            DELETE FROM orders;
+            DELETE FROM pending_payments;
+            DELETE FROM checkout_reservations;
+            DELETE FROM order_guest_access;`);
+        console.log('Orders cleared (G4 empty-list state)');
         return;
       }
       if (arg === 'order-discounted') {
