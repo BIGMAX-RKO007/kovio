@@ -34,6 +34,16 @@ P0–P10 代码侧已交付，剩余工作均为运营配置与真实验收，�
 
 ---
 
+## 2026-12-09 · 第 31 次更新（边界修复部署上线）
+
+### 内容
+- 提交 `7e3e331` 并推送；`npm run deploy` 上线 Worker `kovioshop`，Version ID `4dc70860-adfc-4225-950f-cd4758b1f80b`
+
+### 结果
+- 线上复验：`/partials/cart-count` 200 `{"count":0}`（此前 302→404）、`/ja/pages/no-such-page` 404（此前 500）、`/ja` 与 `/api/products` 200
+
+---
+
 ## 2026-12-09 · 第 30 次更新（边界代码债：数字结账计税 + verify 跨平台）
 
 ### 原因
