@@ -22,6 +22,10 @@ const lightningUri = `lightning:${bolt11}`;
 // Server-rendered QR (static SVG — keeps the page near-zero-JS).
 const qrSvg = bolt11 ? renderSVG(bolt11, { border: 2 }) : null;
 const fiat = formatPrice(pending.amount_total_cents, pending.currency);
+// Tax already sits inside the fiat total (added on top when exclusive,
+// embedded in prices when inclusive); show the amount so the total is
+// explainable (P2-5, mirrors the checkout page's tax line).
+const tax = pending.tax_cents ? formatPrice(pending.tax_cents, pending.currency) : null;
 const sats = (pending.amount_sat ?? 0).toLocaleString('en-US');
 const refreshSeconds = 4;
 // Epoch ms the invoice lapses, so the reload loop can stop instead of polling
@@ -46,9 +50,14 @@ const expiresAtMs = pending.expires_at ? Date.parse(pending.expires_at) : null;
       <div class="mx-auto max-w-md text-center">
         <h1 class="mb-1 font-serif text-3xl tracking-tight sm:text-4xl">{t('store.payment.lightning_short')}</h1>
         <p class="mb-1 text-3xl font-bold tabular-nums">{sats} sats</p>
-        <p class="mb-6 text-sm text-muted">
+        <p class={tax ? 'mb-1 text-sm text-muted' : 'mb-6 text-sm text-muted'}>
           {t('store.payment.scan_to_pay', { amount: fiat })}
         </p>
+        {tax && (
+          <p class="mb-6 text-sm text-muted">
+            {pending.tax_inclusive ? t('store.cart.tax_included') : t('store.cart.tax')} {tax}
+          </p>
+        )}
 
         <a
           href={lightningUri}
