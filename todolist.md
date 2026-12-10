@@ -114,22 +114,23 @@
 
 ### 6.1 一次性前置：Worker 密钥
 
-- [ ] 确认 `SECRETS_KEK` 已设置：`npx wrangler secret list`（未设置则 `npx wrangler secret put SECRETS_KEK`，值用 `openssl rand -base64 32` 生成；设置后不可随意更换，否则已存密钥全部失效）
-- [ ] 确认 `AUTH_SECRET` 已设置（Admin 登录）
+- [x] 确认 `SECRETS_KEK` 已设置：`npx wrangler secret list`（未设置则 `npx wrangler secret put SECRETS_KEK`，值用 `openssl rand -base64 32` 生成；设置后不可随意更换，否则已存密钥全部失效）（2026-12-10 确认存在）
+- [x] 确认 `AUTH_SECRET` 已设置（Admin 登录）（2026-12-10 确认存在，生产登录验证通过）
 - [ ] 未设置 `SECRETS_KEK` 时密钥保险库休眠，商店只能跑 demo
 
 ### 6.2 支付轨道（解锁真实下单）
 
-- [ ] Stripe：Dashboard → Developers → API keys 取 `sk_test_…`；Webhooks 新增 `https://kovioshop.fanxiao.workers.dev/api/webhook/stripe`，订阅 `checkout.session.completed`、`checkout.session.async_payment_succeeded`、`checkout.session.expired`、`checkout.session.async_payment_failed`、`charge.refunded`，取 `whsec_…`
-- [ ] Admin → Settings → Payments → Card (Stripe)：粘贴 Secret key + Webhook signing secret → Save → 打开启用开关
-- [ ] 默认轨道选择 Stripe（或其他已配置轨道）并 Save
-- [ ] 测试下单：test 卡 `4242 4242 4242 4242` → 订单落库 → 邮件出队
+- [x] Stripe：Dashboard → Developers → API keys 取 `sk_test_…`；Webhooks 新增 `https://kovioshop.fanxiao.workers.dev/api/webhook/stripe`，订阅 `checkout.session.completed`、`checkout.session.async_payment_succeeded`、`checkout.session.expired`、`checkout.session.async_payment_failed`、`charge.refunded`，取 `whsec_…`（2026-12-10 Stripe API 只读复核：端点 enabled，4 个 checkout.session 事件已订阅）
+- [ ] **补订 `charge.refunded`**：当前端点未订阅该事件（Stripe API 实测），Stripe Dashboard 发起的退款不会通知 Worker；6.3 退款通知验收的前置
+- [x] Admin → Settings → Payments → Card (Stripe)：粘贴 Secret key + Webhook signing secret → Save → 打开启用开关（2026-12-10 完成：密钥加密落库，区块状态 Live；曾因 purge bug 报 500，修复部署后 SAVE 显示 Saved ✓）
+- [x] 默认轨道选择 Stripe（或其他已配置轨道）并 Save（2026-12-10 确认默认轨道 = Card (Stripe)）
+- [x] 测试下单：test 卡 `4242 4242 4242 4242` → 订单落库 → 邮件出队（2026-12-10 通过：Buy now → Stripe 托管页 4242 付款 → 返回订单确认页；D1 只读核验 `ord_4acz3rdy4c` status=paid、$12 商品 + $5 Standard 运费 = $17、tax 0、payment_method=stripe；`customer-receipt`/`owner-notification` 已出队，state=skipped 因邮件未启用，待 6.3）
 - [ ] 可选轨道：OpenNode（API key + `opennode_api_url` 置空为 live）；Lightning（phoenixd 或 LNbits 的 URL + 只读密钥）
 
 ### 6.3 P6 邮件闭环
 
-- [ ] 选型：Resend（免费可用，`re_…`）或 Cloudflare Email Sending（需 Workers Paid）
-- [ ] Resend：注册 → API Keys 创建 key → Domains 添加域名并按提示在 Cloudflare DNS 配 SPF/DKIM → 验证；快速自测可用 `onboarding@resend.dev` 只发自己的账户邮箱
+- [x] 选型：Resend（免费可用，`re_…`）或 Cloudflare Email Sending（需 Workers Paid）（2026-12-10 选定 Resend，key 已加密落库）
+- [ ] Resend：注册 → API Keys 创建 key → Domains 添加域名并按提示在 Cloudflare DNS 配 SPF/DKIM → 验证；快速自测可用 `onboarding@resend.dev` 只发自己的账户邮箱（2026-12-10 实测：`shop.fanxiao.link` 的 `send.` CNAME 已存在，但 **`resend._domainkey.shop.fanxiao.link` TXT（DKIM）缺失，域名未验证**——这是邮件链路唯一硬阻塞）
 - [ ] Cloudflare Email Sending：Dashboard → Email Service → Email Sending → Onboard Domain；把 `"send_email": [{ "name": "EMAIL" }]` **同时**加入 `wrangler.jsonc` 与 `wrangler.template.jsonc` 后重新部署
 - [ ] Admin → Settings → Email：开启、选 provider、填 from / from name / notify-to → Save → Send test
 - [ ] 依次触发订单、退款、数字交付，确认 `order_notifications` 走到 `state='sent'`
@@ -148,6 +149,20 @@
 - [ ] P1：线上开启 Accounts + 邮箱验证验收
 - [ ] P2：按所选币种结账 / Stripe 自动多币种（当前范围明确不做）
 - [ ] P5：Stripe 托管页 test mode 浏览器实拍复核（现由单测覆盖）
+
+### 6.6 下一步计划与分工（2026-12-10）
+
+> 配合模式：用户实施（控制台配置 / 代码改动），助手证据式验收（远程 D1 只读、Stripe API 只读、浏览器实操），通过后才勾掉对应项。
+
+| 顺序 | 事项 | 实施 | 验收 |
+|---|---|---|---|
+| 1 | Stripe Webhook 补订 `charge.refunded`（6.2 遗留） | 用户（Stripe Dashboard） | 助手 Stripe API 只读复核 enabled_events |
+| 2 | Resend 域名验证：把 Domains 页列出的 DKIM/SPF 记录加到 Cloudflare DNS → Verify | 用户（Resend + Cloudflare DNS） | 助手 DNS 查询 `resend._domainkey.shop.fanxiao.link` TXT |
+| 3 | Admin → Settings → Email：勾选 Send email、from=`orders@shop.fanxiao.link`、from name / notify-to 补齐 → Save → Send test | 用户（或授权助手浏览器操作） | 助手核 D1 `email_enabled` + 用户确认收到测试邮件 |
+| 4 | 触发订单 / 退款 / 数字交付三类通知 | 助手（测试单 + Stripe 退款） | 助手 D1 只读核 `order_notifications` 全部 `state='sent'`；勾掉 6.3 |
+| 5 | Stripe Dashboard → Tax：Origin address + **test 模式**税务注册 | 用户 | 助手 Stripe API 只读复核 |
+| 6 | T08b（exclusive/inclusive × 单行/多行/数量/0.5 分临界）、T08c（纯数字 automatic_tax）、TaxRate 缓存 test↔live 隔离 | 助手逐单实发 | 核对 `total_details.amount_tax` 与站内计算器；差 1 分按 P7 D12 决策；勾掉 6.4 |
+| 7 | 全部通过后：真实顾客投递前确认套餐与发信域名状态 | 用户 | 助手复核清单 |
 
 ---
 
@@ -201,7 +216,7 @@
   - 不写：Astro 内部 loader、纯展示组件 props
 - [x] **D5 截图基线**：按矩阵批量截图，关键页基线入库，逐项检查（2026-12-09 首轮：135/150 通过，基线 50 张 PNG 1.73MB 入库；失败分级见 display-gate D5 节）
 - [x] **D6 修复与回归**：按 P0/P1 收敛，重截差异页；修复单独提交（2026-12-09 完成：150/150，见 display-gate D6 节）
-- [ ] **D7 出口评审**：7.6 硬条件全部满足后，才进入第六节真实业务测试
+- [x] **D7 出口评审**：7.6 硬条件全部满足后，才进入第六节真实业务测试（2026-12-10 通过：D6 验收逐条核过 7.6，门禁收口；§六已启动，6.1/6.2 完成）
 
 ### 7.4 状态矩阵（最小集）
 

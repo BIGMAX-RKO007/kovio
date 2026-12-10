@@ -5,6 +5,25 @@
 
 ---
 
+## 2026-12-10 · 第 35 次更新（Admin 保存 500 修复上线 + §六 6.1/6.2 收口 + D7 关闭）
+
+### 原因
+生产 Admin 所有保存动作（Stripe/Email 密钥、商品、运费、税务、API Key）均返回 500：Workers Cache 未启用（`cache.enabled=false`）时 workerd 的 `cache` 对象没有 `purge` 方法，`purgeCacheTags` 标签与兜底 purge 双失败后按设计 throw。D1 写入其实已成功，500 发生在保存后的缓存失效步骤。
+
+### 内容
+- 修复：`purgeCacheTags` 在运行时不存在 purge API 时直接 no-op（缓存禁用=无可失效内容）；purge 存在但失败时维持原 fail-fast；新增回归测试（PR #18，CI 5/5 绿）
+- 证据：本地真实浏览器走 Admin 提交路径复现 pre=500（`workers_cache_purge_failed: purger.purge is not a function`）/ post=204 零 purge 错误；部署（Version `77f7e943-0f8e-4cee-b60d-4454cba78682`）后生产 Stripe 区块 SAVE 显示 Saved ✓
+- 6.2 实测通过：Buy now → Stripe 托管页 4242 测试卡付款 → 订单确认页；D1 只读核验 `ord_4acz3rdy4c` status=paid、$12+$5=$17、tax 0、payment_method=stripe；outbox 两类通知出队（state=skipped，邮件未启用）
+- Stripe API 只读复核：Webhook 端点 enabled 且 4 个 checkout.session 事件已订阅，**缺 `charge.refunded`**（已列入 6.2 补订项）
+- Resend 实测：`resend._domainkey.shop.fanxiao.link` TXT（DKIM）缺失，域名未验证（6.3 唯一硬阻塞）
+- todolist：勾掉 6.1、6.2 主体与 D7；新增 6.6「下一步计划与分工」（用户实施 / 助手证据式验收，7 步至 6.4 收口）
+
+### 结果
+- 展示层门禁 D0–D7 全部关闭；§六 6.1/6.2 完成，剩余 6.3 邮件（等 DNS）、6.4 税务沙箱（等 Stripe Tax 配置）
+- 未动远程 D1 数据（全程只读查询）；测试单为 Stripe test 模式，无真实扣款
+
+---
+
 ## 2026-12-09 · 第 34 次更新（展示层门禁按质疑修正）
 
 ### 原因
