@@ -54,6 +54,9 @@ const orderDiscountCents = order?.discount_cents ?? 0;
 const showShippingRow = (order?.shipping_cents ?? 0) > 0 || !!order?.shipping_label;
 // Dual pricing (D6): order amounts are settlement-currency snapshots; the
 // approx figure converts at the CURRENT rate and never feeds the totals.
+// `_currency` is deliberately unused: the approx figure always converts from
+// the current base-currency config, never from a historical order currency
+// (every order to date was settled in the configured USD base).
 const dualCtx = {
   base: getConfig().currency.toUpperCase(),
   display: Astro.locals.displayCurrency?.code ?? getConfig().currency.toUpperCase(),

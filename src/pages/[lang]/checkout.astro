@@ -136,8 +136,9 @@ if (lines.length === 0) return Astro.redirect(localizedPath(locale, '/cart'), 30
 const subtotalCents = lines.reduce((s, l) => s + l.unitPriceCents * l.qty, 0);
 const currency = cfg.currency;
 // Dual pricing (D6): approximate local figure first, exact settlement amount
-// in parentheses; single price when display == settlement. (Second arg kept
-// for call-site compatibility — always the settlement currency.)
+// in parentheses; single price when display == settlement. The second arg is
+// accepted for call-site symmetry but deliberately unused — conversion always
+// uses the current base-currency config, never a per-order currency.
 const dualCtx = {
   base: getConfig().currency.toUpperCase(),
   display: Astro.locals.displayCurrency?.code ?? getConfig().currency.toUpperCase(),
