@@ -73,12 +73,16 @@ const { page, offset, totalPages } = paginate(
   MAX_PUBLIC_PAGE,
 );
 const products = await productsInCategory(env.DB, category.id, PAGE_SIZE, offset, order);
+// Localize product names/descriptions like the PLP does (P2-3): without this
+// pass the cards fell back to source-language names on localized pages.
+const productTx = await listTranslations(env.DB, 'product', products.map((p) => p.id), locale);
+const localizedProducts = applyTranslations(products, (p) => p.id, translatableFields('product'), productTx);
 addCacheTags(Astro.response.headers, productCacheTags(products.map((product) => product.public_id)));
 const config = getConfig();
 const displayCurrency = Astro.locals.displayCurrency ?? fallbackCurrency(config.currency);
 const priceCtx = priceContextFor(env.DB, config.currency, displayCurrency);
 const priced = await withDisplayPrices(
-  products,
+  localizedProducts,
   priceCtx,
 );
 // Presentation models are built here, where the store's image settings are

@@ -27,10 +27,18 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
   }
   const done = () =>
     partial ? new Response(null, { status: 204 }) : redirect(localizedPath(locale, '/cart'), 303);
+  // Malformed public IDs (dirty data, hand-crafted posts) must not vanish
+  // silently: warn server-side and reject with 400. The drawer ignores the
+  // status and simply re-renders the unchanged cart, so this is UI-safe.
+  const invalidId = (kind: string, value: unknown) => {
+    console.warn(`[cart] invalid ${kind} public id rejected: ${String(value)}`);
+    return Response.json({ error: `invalid_${kind}_id` }, { status: 400 });
+  };
 
   // ── update / remove: operate on the exact line key ──────────────────────────
   if (action === 'update' || action === 'remove') {
     const key = String(form.get('key') ?? '');
+    if (!parseCartKey(key)) console.warn(`[cart] malformed line key ignored: ${key}`);
     if (parseCartKey(key)) {
       if (action === 'remove') {
         delete cart[key];
@@ -46,14 +54,19 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
 
   // ── add: product + (required) variant + (optional) extras ───────────────────
   const productPublicId = parsePublicId(form.get('product_id'), 'product');
-  const product = productPublicId ? await getProductByPublicId(env.DB, productPublicId) : null;
+  if (!productPublicId) return invalidId('product', form.get('product_id'));
+  const product = await getProductByPublicId(env.DB, productPublicId);
   if (!product || !product.active || !product.public_id) return done();
 
   // Variant is required when the product has any.
   const variants = await listVariants(env.DB, product.id);
   let variantPublicId: string | null = null;
   if (variants.length > 0) {
-    const wanted = parsePublicId(form.get('variant_id'), 'variant');
+    const rawVariant = form.get('variant_id');
+    const wanted = parsePublicId(rawVariant, 'variant');
+    // Empty (shopper simply didn't pick a spec) keeps the friendly
+    // "please choose" redirect below; only a non-empty malformed ID is a 400.
+    if (!wanted && String(rawVariant ?? '').trim() !== '') return invalidId('variant', rawVariant);
     const chosen = wanted ? variants.find((v) => v.public_id === wanted) : undefined;
     if (!chosen) {
       if (partial) return new Response(null, { status: 204 });
@@ -67,10 +80,11 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
   }
 
   // Extras: keep only valid, active ones that belong to the product.
-  const wantExtras = form
-    .getAll('extra')
-    .map((v) => parsePublicId(v, 'extra'))
-    .filter((v): v is string => v !== null);
+  const wantExtras = form.getAll('extra').flatMap((v) => {
+    const parsed = parsePublicId(v, 'extra');
+    if (!parsed) console.warn(`[cart] malformed extra public id ignored: ${String(v)}`);
+    return parsed ? [parsed] : [];
+  });
   const extras = wantExtras.length
     ? await getExtrasByPublicIds(env.DB, product.id, wantExtras)
     : [];

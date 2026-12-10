@@ -102,6 +102,9 @@ export async function resolveCart(
 ): Promise<{ lines: CartLine[]; subtotalCents: number }> {
   const requested = Object.entries(cart).flatMap(([key, qty]) => {
     const parsed = parseCartKey(key);
+    // A malformed stored line (dirty cookie data, hand-edited DB seed) is
+    // dropped here; warn so it is diagnosable instead of vanishing silently.
+    if (!parsed) console.warn(`[cart] dropping malformed line key: ${key}`);
     return parsed ? [{ key, qty, parsed }] : [];
   });
   if (requested.length === 0) return { lines: [], subtotalCents: 0 };
