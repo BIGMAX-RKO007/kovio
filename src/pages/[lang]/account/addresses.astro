@@ -15,6 +15,7 @@ import {
   setDefaultAddress,
 } from '../../../features/account/addresses.ts';
 import { validateAddress, type AddressValue } from '../../../features/account/addressValidation.ts';
+import { countryOptions } from '../../../features/shipping/countries.ts';
 
 if (!(await accountsEnabled())) return Astro.redirect(localizedPath(locale, '/'), 303);
 const email = await getCustomerEmail(Astro.cookies);
@@ -242,16 +243,25 @@ function errorText(field: string, code: string): string {
           {errors.postal && <p class="mt-1 text-xs text-red-700">{errorText('postal', errors.postal)}</p>}
         </div>
         <div>
-          <label class="mb-1 block text-xs font-medium text-muted" for="country">{t('store.address.country_code')}</label>
-          <input
+          <label class="mb-1 block text-xs font-medium text-muted" for="country">{t('store.checkout.country')}</label>
+          {/* A select like checkout's: shoppers should not need to type an
+              ISO code (P2-7). The stored value stays the alpha-2 code. */}
+          <select
             id="country"
             name="country"
             required
-            maxlength="2"
             autocomplete="country"
-            value={values.country}
-            class="w-full rounded-md border border-line px-3 py-2 uppercase"
-          />
+            class="w-full rounded-md border border-line bg-surface px-3 py-2"
+          >
+            <option value="" disabled selected={values.country === ''}>
+              {t('store.address.country_code')}
+            </option>
+            {countryOptions().map((c) => (
+              <option value={c.code} selected={c.code === values.country}>
+                {c.name}
+              </option>
+            ))}
+          </select>
           {errors.country && <p class="mt-1 text-xs text-red-700">{errorText('country', errors.country)}</p>}
         </div>
         <div>
