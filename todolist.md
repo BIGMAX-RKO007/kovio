@@ -121,7 +121,7 @@
 ### 6.2 支付轨道（解锁真实下单）
 
 - [x] Stripe：Dashboard → Developers → API keys 取 `sk_test_…`；Webhooks 新增 `https://kovioshop.fanxiao.workers.dev/api/webhook/stripe`，订阅 `checkout.session.completed`、`checkout.session.async_payment_succeeded`、`checkout.session.expired`、`checkout.session.async_payment_failed`、`charge.refunded`，取 `whsec_…`（2026-12-10 Stripe API 只读复核：端点 enabled，4 个 checkout.session 事件已订阅）
-- [ ] **补订 `charge.refunded`**：当前端点未订阅该事件（Stripe API 实测），Stripe Dashboard 发起的退款不会通知 Worker；6.3 退款通知验收的前置
+- [x] **补订 `charge.refunded`**：当前端点未订阅该事件（Stripe API 实测），Stripe Dashboard 发起的退款不会通知 Worker；6.3 退款通知验收的前置（2026-12-10 已通过 Stripe API 补订，端点 22 个事件 enabled，退款实测链路见 6.3）
 - [x] Admin → Settings → Payments → Card (Stripe)：粘贴 Secret key + Webhook signing secret → Save → 打开启用开关（2026-12-10 完成：密钥加密落库，区块状态 Live；曾因 purge bug 报 500，修复部署后 SAVE 显示 Saved ✓）
 - [x] 默认轨道选择 Stripe（或其他已配置轨道）并 Save（2026-12-10 确认默认轨道 = Card (Stripe)）
 - [x] 测试下单：test 卡 `4242 4242 4242 4242` → 订单落库 → 邮件出队（2026-12-10 通过：Buy now → Stripe 托管页 4242 付款 → 返回订单确认页；D1 只读核验 `ord_4acz3rdy4c` status=paid、$12 商品 + $5 Standard 运费 = $17、tax 0、payment_method=stripe；`customer-receipt`/`owner-notification` 已出队，state=skipped 因邮件未启用，待 6.3）
@@ -130,11 +130,11 @@
 ### 6.3 P6 邮件闭环
 
 - [x] 选型：Resend（免费可用，`re_…`）或 Cloudflare Email Sending（需 Workers Paid）（2026-12-10 选定 Resend，key 已加密落库）
-- [ ] Resend：注册 → API Keys 创建 key → Domains 添加域名并按提示在 Cloudflare DNS 配 SPF/DKIM → 验证；快速自测可用 `onboarding@resend.dev` 只发自己的账户邮箱（2026-12-10 实测：`shop.fanxiao.link` 的 `send.` CNAME 已存在，但 **`resend._domainkey.shop.fanxiao.link` TXT（DKIM）缺失，域名未验证**——这是邮件链路唯一硬阻塞）
-- [ ] Cloudflare Email Sending：Dashboard → Email Service → Email Sending → Onboard Domain；把 `"send_email": [{ "name": "EMAIL" }]` **同时**加入 `wrangler.jsonc` 与 `wrangler.template.jsonc` 后重新部署
-- [ ] Admin → Settings → Email：开启、选 provider、填 from / from name / notify-to → Save → Send test
-- [ ] 依次触发订单、退款、数字交付，确认 `order_notifications` 走到 `state='sent'`
-- [ ] 发真实顾客前确认套餐：Free 仅能发已验证 Destination Addresses
+- [x] Resend：注册 → API Keys 创建 key → Domains 添加域名并按提示在 Cloudflare DNS 配 SPF/DKIM → 验证；快速自测可用 `onboarding@resend.dev` 只发自己的账户邮箱（2026-12-10 验收通过：Resend API `shop.fanxiao.link` status=verified；DKIM TXT 与 rsend/send CNAME 均在公共 DNS 命中）
+- [x] Cloudflare Email Sending：（不适用——已选 Resend，无需 `send_email` binding）
+- [x] Admin → Settings → Email：开启、选 provider、填 from / from name / notify-to → Save → Send test（2026-12-10 完成：provider=Resend、from=orders@shop.fanxiao.link、notify-to 同址；Send test 至站长 Gmail，Resend API last_event=**delivered**。注：首次 Send test 报 unconfigured 系 P6 key 格式校验误杀真实 key（含 `_`/`-`），PR #20 修复并部署 Version `597b4ef1`）
+- [x] 依次触发订单、退款、数字交付，确认 `order_notifications` 走到 `state='sent'`（2026-12-10 全过：测试单 `ord_vs0wvxgzpr` 的 customer-receipt / owner-notification / **order-refunded:2**（Stripe API 全额退款 → `charge.refunded` webhook → 订单 refunded）与纯数字单 `ord_jcnjrr7y8s` 的 **digital-delivery** 均 sent；Resend 侧 receipt/refund/downloads 三封 delivered。注意：Resend 拒绝发往 `example.com`（422），早期两行测试残留将按 MAX_ATTEMPTS=5 自动转 dead，属预期）
+- [ ] 发真实顾客前确认套餐：Free 仅能发已验证 Destination Addresses（Cloudflare 方案）；Resend 免费档 100 封/日、已验证域名可发外部收件人（数字交付测试产物：`Digital Download Test` 商品仍 Active，正式营业前隐藏或删除）
 
 ### 6.4 P7 Stripe 沙箱实发
 
@@ -153,6 +153,7 @@
 ### 6.6 下一步计划与分工（2026-12-10）
 
 > 配合模式：用户实施（控制台配置 / 代码改动），助手证据式验收（远程 D1 只读、Stripe API 只读、浏览器实操），通过后才勾掉对应项。
+> 进展（2026-12-10）：步骤 1–4 已完成并验收（证据见 6.2/6.3 勾选项），剩余 5–7（Stripe Tax 配置与实发）。
 
 | 顺序 | 事项 | 实施 | 验收 |
 |---|---|---|---|
