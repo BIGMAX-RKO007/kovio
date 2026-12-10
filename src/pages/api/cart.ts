@@ -62,9 +62,12 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
   const variants = await listVariants(env.DB, product.id);
   let variantPublicId: string | null = null;
   if (variants.length > 0) {
-    const wanted = parsePublicId(form.get('variant_id'), 'variant');
-    if (!wanted) return invalidId('variant', form.get('variant_id'));
-    const chosen = variants.find((v) => v.public_id === wanted);
+    const rawVariant = form.get('variant_id');
+    const wanted = parsePublicId(rawVariant, 'variant');
+    // Empty (shopper simply didn't pick a spec) keeps the friendly
+    // "please choose" redirect below; only a non-empty malformed ID is a 400.
+    if (!wanted && String(rawVariant ?? '').trim() !== '') return invalidId('variant', rawVariant);
+    const chosen = wanted ? variants.find((v) => v.public_id === wanted) : undefined;
     if (!chosen) {
       if (partial) return new Response(null, { status: 204 });
       const label = product.variant_label || 'option';
