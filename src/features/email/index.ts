@@ -21,10 +21,11 @@ export interface EmailProviderDeps {
   emailBinding?: EmailBinding;
 }
 
-/** Resend API keys are `re_` + URL-safe chars. A malformed or placeholder value
+/** Resend API keys are `re_` + URL-safe chars (real keys contain `_` and `-`).
+ *  A malformed or placeholder value
  *  must fail fast: treat it as "email unconfigured" now (skip + log) instead of
  *  letting the outbox retry an invalid key blindly forever. */
-const RESEND_KEY_PATTERN = /^re_[A-Za-z0-9]{10,}$/;
+const RESEND_KEY_PATTERN = /^re_[A-Za-z0-9_-]{10,}$/;
 
 /**
  * The active email provider, or null when email is disabled/unconfigured (callers

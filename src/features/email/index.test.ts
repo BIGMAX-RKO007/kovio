@@ -54,6 +54,16 @@ describe('getEmailProvider', () => {
     expect(provider).not.toBeNull();
   });
 
+  it('accepts real-world Resend keys containing underscores and dashes', async () => {
+    // Regression: the strict [A-Za-z0-9] pattern rejected a genuine key with an
+    // underscore, so Send test reported "Email isn't configured" after a
+    // successful save.
+    mockedGetSecret.mockResolvedValue('re_LqDxJmtM_PAMd79yWfmjyNgbXrX9e-L3TS');
+    const s = settings({ emailEnabled: true, emailProvider: 'resend' });
+    const provider = await getEmailProvider(s, { db, getSecret: mockedGetSecret });
+    expect(provider).not.toBeNull();
+  });
+
   it('returns null when the cloudflare provider is chosen without a binding', async () => {
     const s = settings({ emailEnabled: true, emailProvider: 'cloudflare' });
     await expect(
