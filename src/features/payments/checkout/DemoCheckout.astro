@@ -25,6 +25,10 @@ const total = formatPrice(pending.amount_total_cents, pending.currency);
 const shipping = pending.shipping_cents
   ? formatPrice(pending.shipping_cents, pending.currency)
   : null;
+// Tax row from the pending snapshot (P2-5): exclusive tax is added on top of
+// the line items, inclusive tax is already inside them — either way the
+// shopper sees the amount (mirrors the checkout page's tax line).
+const tax = pending.tax_cents ? formatPrice(pending.tax_cents, pending.currency) : null;
 
 // Parse the cart snapshot for a line summary (same shape checkout stored).
 type Snap = { id: number; q: number; n: string; p: number };
@@ -61,6 +65,12 @@ try {
       <div class="flex items-center justify-between border-t border-line pt-2 text-sm text-muted">
         <span>{t('store.checkout.shipping')}</span>
         <span class="tabular-nums">{shipping}</span>
+      </div>
+    )}
+    {tax && (
+      <div class="flex items-center justify-between pt-1 text-sm text-muted">
+        <span>{pending.tax_inclusive ? t('store.cart.tax_included') : t('store.cart.tax')}</span>
+        <span class="tabular-nums">{tax}</span>
       </div>
     )}
     <div class="mt-2 flex items-center justify-between border-t border-line pt-2 text-base font-medium">
