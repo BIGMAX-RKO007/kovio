@@ -5,6 +5,28 @@
 
 ---
 
+## 2026-12-10 · 第 37 次更新（§六 6.4 Stripe Tax 沙箱 T08b/T08c 实测通过）
+
+### 原因
+§六 6.1–6.3 已收口，仅剩 P7 的 Stripe Tax 沙箱实发未验收；需要按 T08b/T08c 验证固定税率桥接与纯数字自动计税。
+
+### 内容
+- 沙箱 Tax 已激活（origin = Japan 〒1000014）；以 API 新增 JP / Standard 测试注册 `taxreg_1UkvvHICXUfDaKJjuEEZPwsB`
+- 中途误入 **live 账户 onboarding**（`acct_1SIrbeIEJVXFebKo`），经 API 比对确认与测试密钥账户（`acct_1SIrbsICXUfDaKJj`）不同，已退出且未提交任何正式商户验证信息
+- T08b：临时写入 `tax_config`（US 10%，先 exclusive 后 inclusive）+ `tax_enabled=1`，经 `/api/checkout` 建 4 个会话核对：
+  - exclusive 单行 2800→280、多行 6000→600、3 件 8400→840；inclusive 单行 2800→255
+  - 四条 `total_details.amount_tax` 与站点返回 `tax_cents` 逐分相等；`automatic_tax=false`，TaxRate 桥接生成 `txr_` 对象两个（10% exclusive / inclusive）
+- T08c：纯数字购物车保留 `automatic_tax=true`，JP 账单地址实付 $5.00 + $0.50 = $5.50，会话 `amount_tax=50` 与订单 `tax_cents=50` 一致
+- 回滚：删除 `tax_enabled` / `tax_config` 两行，复测 `tax_cents=0`；expire 4 个未支付会话释放库存
+
+### 结果
+- §六 6.4 全部勾选；多行舍入与 Stripe 实收无 1 分差异，无需按 D12 取舍
+- 未修改任何源码、未重新部署；生产店铺税务设置恢复为验收前状态
+- 限制项：无 live 密钥，TaxRate 缓存的 test↔live 隔离无法线上实测，仅以阶段 E 实现与单测为证
+
+---
+
+
 ## 2026-12-10 · 第 36 次更新（§六 6.3 邮件全链路验收通过 + Resend key 校验修复）
 
 ### 原因
