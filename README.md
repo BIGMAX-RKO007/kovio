@@ -5,7 +5,7 @@
 
 An open-source store an agent can pay for itself. Agents read the catalog and pay a Lightning invoice with no human in the loop — over plain JSON or over MCP; people check out the normal way with Stripe. Merchants can run the store over MCP too.
 
-Kovio is a small, server-rendered store for Cloudflare Workers (D1 + KV/R2) with a full admin, multiple payment rails, and an optional MCP server, within the free tier to start. It grew out of the open-source [minshop](https://github.com/ddyy/minshop) template and is customized for our own store: seven-locale i18n, per-country fixed-rate tax (inclusive/added modes, bridged to Stripe TaxRates), zone-and-weight shipping, API-key service access, passwordless customer accounts, refunds with outbox notifications and digital delivery, navigation menus, currency display, and a display-layer acceptance gate (D0–D7) that baselines every screen before real-business testing. Store name, time zone, and locale defaults are set at onboarding, so it still clones cleanly as a template.
+Kovio is a small, server-rendered store for Cloudflare Workers (D1 + KV storage) with a full admin, multiple payment rails, and an optional MCP server, within the free tier to start. It grew out of the open-source [minshop](https://github.com/ddyy/minshop) template and is customized for our own store: seven-locale i18n, per-country fixed-rate tax (inclusive/added modes, bridged to Stripe TaxRates), zone-and-weight shipping, API-key service access, passwordless customer accounts, refunds with outbox notifications and digital delivery, navigation menus, currency display, and a display-layer acceptance gate (D0–D7) that baselines every screen before real-business testing. Store name, time zone, and locale defaults are set at onboarding, so it still clones cleanly as a template.
 
 **Live store:** https://kovioshop.fanxiao.workers.dev (agent API at `/api/products`, `/api/checkout`).
 
@@ -20,12 +20,15 @@ Kovio is a small, server-rendered store for Cloudflare Workers (D1 + KV/R2) with
   </tr>
   <tr>
     <td><a href="docs/media/kovio-admin.png"><img src="docs/media/kovio-admin.png" alt="Kovio admin dashboard"></a></td>
+    <td></td>
+  </tr>
+  <tr>
     <td align="center">Admin dashboard</td>
     <td></td>
   </tr>
 </table>
 
-It's intentionally lightweight and cheap to start. The default deployment uses Cloudflare Workers, D1, and R2 and can fit within their free-plan allowances; payment providers and optional services have their own pricing.
+It's intentionally lightweight and cheap to start. The default deployment uses Cloudflare Workers, D1, and KV storage and can fit within their free-plan allowances; payment providers and optional services have their own pricing.
 
 ## Clone & customize
 
@@ -60,7 +63,7 @@ There is no scaffold package in this repository (the upstream `create-minshop` i
 - **Pages** — merchant-authored Markdown pages at `/pages/<slug>`, with a split-view editor, live preview, and layout presets (see [Pages](#pages))
 - **Media library** — one place that owns every uploaded file; products, pages, and the logo record how each is used (see [Media library](#media-library))
 - **Currency display** — multi-currency price display (cookie-persisted, explicit prices win, FX fallback); **settlement is always the store currency**
-- **Images** — uploaded to R2, served through the app (no public bucket required)
+- **Images** — stored in KV (the `STORAGE` namespace, `img/` prefix), served through the app's `/images/*` route (no public bucket required)
 - **Swappable seams** — payments, storage, email, search, and lightning backends sit behind interfaces (see [Architecture](#architecture))
 
 ## Engineering highlights
@@ -85,7 +88,7 @@ A few decisions in here are worth reading even if you never deploy a store:
 | Framework | [Astro](https://astro.build) (SSR) on Cloudflare Workers via `@astrojs/cloudflare` |
 | Styling | Tailwind CSS v4 (`@tailwindcss/vite`) |
 | Data | Cloudflare D1 (SQLite) — products, orders, settings, outbox |
-| Images/deliverables | Cloudflare R2 — zero egress; deliverables in a private bucket |
+| Images/deliverables | Cloudflare KV (`STORAGE` namespace) — images under `img/`, private deliverables under `dl/` (25 MB per-key limit; uploads capped below it) |
 | Payments | Stripe Checkout, Bitcoin Lightning (phoenixd / LNbits), OpenNode, or demo |
 | Email | Resend (HTTPS API) or Cloudflare Email Sending binding, behind an `EmailProvider` port + D1 outbox |
 | API contract | [OpenAPI 3.1](docs/openapi.yaml) (single source; `npx @redocly/cli lint` clean) |
@@ -149,7 +152,7 @@ The order shows up in `/admin` (and in D1: `npx wrangler d1 execute DB --local -
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/BIGMAX-RKO007/kovio)
 
-Forks the repo, provisions D1 plus separate R2 buckets for public images (`kovio-images`) and private deliverables (`kovio-files`), applies migrations, and deploys the free-plan default. The files bucket must stay private: never enable r2.dev or attach a custom domain. Then finish onboarding at `/admin/setup` (below). Cloudflare Images, semantic search, and Cloudflare Email are opt-in; their bindings are commented in `wrangler.jsonc`.
+Forks the repo, then provisions fresh resources and rewrites ids — the committed `wrangler.jsonc` is *this* instance's config (real D1/KV ids for `kovioshop`), so a fork should either let the button provision its own D1/KV namespaces or use `scripts/provision-cf.sh` (bash) which renders `wrangler.template.jsonc` with real ids and restores the committed file afterwards. Storage is KV (`SESSION` + `STORAGE` namespaces; uploads under `img/`, private deliverables under `dl/` in the same namespace) — no R2 buckets are provisioned. Then finish onboarding at `/admin/setup` (below). Cloudflare Images, semantic search, and Cloudflare Email are opt-in; their bindings are commented in `wrangler.jsonc`.
 
 **Fields the deploy form shows:**
 
@@ -164,13 +167,14 @@ Forks the repo, provisions D1 plus separate R2 buckets for public images (`kovio
 ```sh
 npx wrangler login
 
-# Provision real resources. The committed wrangler.jsonc declares D1/R2 by NAME
-# with no ids (so a one-click / Workers Builds deploy auto-provisions them); for a
-# manual deploy, add the printed database_id to the "DB" entry — or let
-# `wrangler deploy` create it.
+# Provision real resources. The committed wrangler.jsonc is THIS instance's
+# config (real D1/KV ids for kovioshop). For a fresh instance, either let
+# `wrangler deploy` create the named resources and fill in the printed ids,
+# or run scripts/provision-cf.sh, which renders wrangler.template.jsonc with
+# real ids into a per-instance config and restores this file afterwards.
 npx wrangler d1 create kovio-db
-npx wrangler r2 bucket create kovio-images
-npx wrangler r2 bucket create kovio-files   # FILES binding; keep private
+# KV namespaces SESSION/STORAGE are created by the provision script or by
+# `wrangler deploy` when their entries are added with fresh ids.
 npm run db:migrate:remote          # applies migrations/ to the production DB
 
 # The only two REQUIRED Worker secrets. The optional cache-purge secret is
@@ -384,10 +388,10 @@ Deliberately **no runtime plugin system** — Workers bundle at build time, so c
 
 ## Database migrations
 
-Schema lives in `migrations/` as numbered, additive SQL files (44 so far; D1 tracks which have run, so deploys only apply new ones). To evolve the schema, add a new file — never edit an applied one, never destructive DROP:
+Schema lives in `migrations/` as numbered, additive SQL files (45 so far; D1 tracks which have run, so deploys only apply new ones). To evolve the schema, add a new file — never edit an applied one, never destructive DROP:
 
 ```sh
-npx wrangler d1 migrations create kovio-db add_product_sku   # writes migrations/0045_…
+npx wrangler d1 migrations create kovio-db add_product_sku   # writes migrations/0046_…
 # edit it (ALTER TABLE / CREATE TABLE — additive only)
 npm run db:migrate            # local
 npm run db:migrate:remote     # production (or just npm run deploy, which migrates first)
@@ -422,7 +426,7 @@ Change a value, then `npm run deploy`. Currency uses `Intl.NumberFormat`, so `us
 
 ### Optional upload optimization
 
-The default deployment stores original uploads in R2 and serves them through the Worker. Astro uses its `passthrough` image service, so deploying Kovio does **not** automatically provision an `IMAGES` binding.
+The default deployment stores original uploads in KV and serves them through the Worker. Astro uses its `passthrough` image service, so deploying Kovio does **not** automatically provision an `IMAGES` binding.
 
 To optimize new uploads:
 
@@ -430,48 +434,21 @@ To optimize new uploads:
 2. Run `npm run deploy`.
 3. Enable **Optimize images on upload** in Admin → Settings. Optionally override `images.maxWidth` in `src/store.config.ts`.
 
-[Cloudflare Images transformations](https://developers.cloudflare.com/images/pricing/) are available on Free and Paid plans. The Free plan currently includes 5,000 unique transformations per month; when the binding is missing or a transformation fails, Kovio stores the original upload instead. Existing R2 objects are not retroactively transformed by this upload-time option.
+[Cloudflare Images transformations](https://developers.cloudflare.com/images/pricing/) are available on Free and Paid plans. The Free plan currently includes 5,000 unique transformations per month; when the binding is missing or a transformation fails, Kovio stores the original upload instead. Existing stored objects are not retroactively transformed by this upload-time option.
 
-### Serving images off the Worker (R2 custom domain)
+### Image delivery
 
-By default all uploads — product images, page images, and the logo — are served through the Worker's `/images/<key>` route. That's zero-config, but every image request still invokes the Worker (the `caches.default` edge cache saves the R2 fetch, not the invocation). For higher traffic, serve images straight from R2 so they bypass the Worker entirely — Cloudflare CDN-caches them and your Worker request count drops to page + API traffic only.
+All uploads — product images, page images, and the logo — live in KV (`STORAGE` namespace under the `img/` prefix) and are served through the Worker's `/images/<key>` route (a rest route: keys may contain multiple path segments). Uploads store a 1-year `immutable` `Cache-Control` (keys are unique per file), so edge caching absorbs repeat views. This repository's committed config provisions **no R2 bucket**; the storage adapter also supports R2 when an `R2` binding is present, but the current instance runs KV-only.
 
-1. Connect a [public custom domain](https://developers.cloudflare.com/r2/buckets/public-buckets/) to the bucket: Cloudflare dashboard → **R2 → your bucket → Settings → Public access → Connect a custom domain** (e.g. `images.example.com`, on a zone in your account). Set **Minimum TLS** to 1.2. This makes the bucket's objects **publicly readable** through that domain — fine for product images, but don't point it at a bucket holding anything private.
-2. Add the var to `wrangler.jsonc` (absolute, no trailing slash) and redeploy:
-   ```jsonc
-   "vars": { "IMAGE_BASE_URL": "https://images.example.com" }
-   ```
+If you mirror image objects to an external origin (e.g. an R2 custom domain you provision yourself), set the `IMAGE_BASE_URL` var (absolute, no trailing slash) and redeploy:
 
-Every image URL — storefront, product galleries, `/api/products`, order emails, Stripe line items, page bodies, and the header logo — then points at that domain. Page bodies store the root-relative `/images/<key>` form and the origin is applied at render time, so changing `IMAGE_BASE_URL` never requires rewriting content. Unset, images keep serving through the Worker route (nothing else changes).
+```jsonc
+"vars": { "IMAGE_BASE_URL": "https://images.example.com" }
+```
 
-**Caching:** uploads store a 1-year `immutable` `Cache-Control` (keys are unique per file), so the R2 domain serves them with that TTL. Objects uploaded before this change — or via `wrangler r2 object put` without `--cache-control` — keep R2's shorter default TTL until re-uploaded (e.g. `--cache-control 'public, max-age=31536000, immutable'`) or covered by a [Cache Rule](https://developers.cloudflare.com/cache/how-to/cache-rules/).
+Every image URL — storefront, product galleries, `/api/products`, order emails, Stripe line items, page bodies, and the header logo — then points at that origin. Page bodies store the root-relative `/images/<key>` form and the origin is applied at render time, so changing `IMAGE_BASE_URL` never requires rewriting content. Unset, images keep serving through the Worker route (nothing else changes).
 
-### Responsive on-demand images
-
-With an R2 custom domain configured, the storefront can serve a responsive
-128/384/768/1024 width ladder through Cloudflare Image Transformations. The browser
-gets AVIF, WebP, or a standard format according to its `Accept` header; email
-receipts use one fixed 96px JPEG thumbnail URL. Originals remain in R2 and are the
-fallback if a transformation fails.
-
-1. In the Cloudflare dashboard, open **Images → Transformations**, select the
-   storefront zone, and enable transformations.
-2. Under **Sources**, allow the R2 image hostname configured by `IMAGE_BASE_URL`
-   (for example, `images.example.com`). Keep sources restricted rather than allowing
-   arbitrary origins.
-3. In **Admin → Settings → Images**, select **Cloudflare on-demand**.
-
-The URL interface does not require an `IMAGES` Worker binding. That binding is only
-needed for the separate **Optimize images on upload** feature. Existing product
-images work immediately without a backfill, including legacy slug-named objects.
-New uploads and replacements always receive unique object keys, so a source URL
-never serves different bytes and needs no cache-busting parameter.
-
-Each source-and-parameter combination is a unique transformation. The application
-emits only its fixed width ladder and uses `onerror=redirect`, but `/cdn-cgi/image/`
-parameters remain public. Review [Cloudflare Images pricing](https://developers.cloudflare.com/images/pricing/)
-before enabling paid usage; a preset-only Worker route or WAF rules are reasonable
-hardening for a high-traffic paid deployment.
+With `IMAGE_BASE_URL` pointing at a zone with Cloudflare Image Transformations enabled, the storefront can serve a responsive 128/384/768/1024 width ladder (AVIF/WebP by `Accept` header; email receipts use one fixed 96px JPEG thumbnail), selected in **Admin → Settings → Images**. Transformations are billed per unique source+parameter combination — review [Cloudflare Images pricing](https://developers.cloudflare.com/images/pricing/) before enabling paid usage.
 
 ### Shipping and order email
 
@@ -485,7 +462,7 @@ hardening for a high-traffic paid deployment.
 
 - **Shipping weight** — set a product's packed weight (and a per-variant override; blank inherits) on the product form. Weights are stored in grams and entered in the store's unit, set in the **Admin → Settings** shipping card — it defaults from the store's time zone (lb for US stores, g elsewhere), and changing it only changes display: stored grams re-render converted. Uncheck **Requires shipping** for digital goods so they are excluded from the shipment weight instead of blocking checkout. An unknown weight is never treated as zero: weight-priced services are withheld and, if nothing else can carry the order, checkout is blocked and the products are named.
 
-- **Digital delivery** — attach a PDF, ZIP, EPUB, MP3, M4A, or text file (up to 25 MB) on the product form. Checkout snapshots the exact object, so replacing or removing the product file never changes a paid or in-flight buyer's entitlement. Paid order pages expose token-protected downloads (`/order/:token/download/:item`); fully refunded orders do not. Deliverables live in the distinct private `FILES` bucket and never in the public image bucket or Media library. Old objects are retained in v1; replacement and product deletion do not delete them.
+- **Digital delivery** — attach a PDF, ZIP, EPUB, MP3, M4A, or text file (up to 20 MB) on the product form. Checkout snapshots the exact object, so replacing or removing the product file never changes a paid or in-flight buyer's entitlement. Paid order pages expose token-protected downloads (`/<locale>/order/:token/download/:item`); fully refunded orders do not. Deliverables live in the private `dl/` prefix of the `STORAGE` KV namespace and never in the Media library's image set. Old objects are retained in v1; replacement and product deletion do not delete them.
 
 - **Email** — configured in **Admin → Settings → Email** (on/off, provider, from-address; the key in the encrypted vault). Unconfigured it's a safe no-op — checkout still succeeds, and notifications queue as `skipped`. Sends go through a D1 **outbox** with retry/backoff and dead-lettering; a **Send test email** button verifies real delivery. Two providers:
   - **Resend** (default, **works on the Workers free plan** — a plain HTTPS call): get a free key at [resend.com](https://resend.com), paste it in Settings → Email, and set the from-address on a Resend-verified domain, or `onboarding@resend.dev` to test to your own address. Production-verified on Kovio (order/refund/digital notifications delivered, 2026-12-10).
@@ -505,7 +482,7 @@ The library **owns the files**. Products, pages, and the logo only record *how* 
 
 Uploads accept JPEG, PNG, WebP, and GIF up to 5 MB. **SVG is not accepted** — uploads are served from the store's own origin, where an SVG is a script-execution vector.
 
-Existing product images are adopted into the library by migration `0026` **without moving or renaming a single R2 object**. Those rows predate the library, so they carry no file type or size and the grid shows them as *Legacy image*; everything else about them works normally.
+Existing product images are adopted into the library by migration `0026` **without moving or renaming a single stored object**. Those rows predate the library, so they carry no file type or size and the grid shows them as *Legacy image*; everything else about them works normally.
 
 Deleting a file is the one action with no undo. Removing an image from a product purges the affected storefront cache; if that purge is transiently unavailable and you immediately delete the file from Media, an older page can reference it until the bounded 10-minute TTL expires.
 
@@ -525,7 +502,7 @@ Nothing to enable: an empty table means the feature is simply unused, and no pag
 
 **Missing images.** Your text always saves. What is blocked is a *draft going live* with images that would render broken — the save is kept and publishing is refused with a warning naming the count. An already-published page is never silently unpublished over a missing image; it stays live and the warning tells you to fix it.
 
-**As the home page.** `/` shows the product list by default; **Admin → Settings → Home page** can point it at a published page or an active product instead. The catalog keeps its own URL at `/products`, and the header gains a **Shop** link to it whenever `/` has been taken over — otherwise the product list would be reachable only through search or a category. The chosen target is stored by id, so renaming it does not break the setting, and anything unresolvable — unpublished, deactivated, deleted — falls back to the product list rather than serving a 404 homepage. The content keeps one canonical URL (`/pages/<slug>` or `/products/<slug>`), so serving it at `/` does not create a second indexable copy.
+**As the home page.** `/` shows the product list by default; **Admin → Settings → Home page** can point it at a published page or an active product instead. The catalog keeps its own URL at `/products`, and the header gains a **Shop** link to it whenever `/` has been taken over — otherwise the product list would be reachable only through search or a category. The chosen target is stored by id, so renaming it does not break the setting, and anything unresolvable — unpublished, deactivated, deleted — falls back to the product list rather than serving a 404 homepage. The content keeps one canonical URL (`/<locale>/pages/<slug>` or `/<locale>/products/<slug>`), so serving it at `/` does not create a second indexable copy.
 
 **Caching.** Instances with Workers Caching enabled keep storefront HTML for up
 to 10 minutes. Publishing or editing a page purges the affected cache
@@ -554,7 +531,7 @@ Collected while building (the kind of thing that costs an afternoon):
 
 - **Node ≥ 22.12 required** — use Node 22, the tested/supported release line.
 - **Bindings via `import { env } from 'cloudflare:workers'`** — `Astro.locals.runtime.env` was removed in Astro v6.
-- **No `main` / `assets` in `wrangler.jsonc`** — the Cloudflare adapter supplies the worker entry itself; setting `main` breaks a clean build.
+- **`main` points at `src/worker.ts`; don't add `assets`** — the custom entry re-exports Astro's fetch handler and adds the `scheduled` cron (expiry sweeps); the Cloudflare adapter supplies static assets itself, so an `assets` key here breaks the build.
 - **CSRF is on by default** — Astro rejects cross-origin form POSTs (403). Real browsers send `Origin` and pass; only scripted requests need to set it.
 - **Webhooks need `constructEventAsync`** — the sync verifier uses Node crypto, which isn't available on Workers.
 - **One local dev server at a time** — two `astro dev` instances share the same `.wrangler` local-D1 state and race, surfacing as transient `no such table` errors. Use one server, or pass a separate persist dir.
@@ -584,7 +561,7 @@ The same embeddings also power **"you may also like"** on product pages — sema
 
 Optional customer accounts via **magic-link** sign-in — no passwords, so no hashing/reset/breach liability. Enable them in **Admin → Settings** (`accounts_enabled`); guest checkout is unaffected (login is only for order history). When on they need the `AUTH_SECRET` secret (signs the login token + session cookie) and email configured (to send the link — accounts stay disabled until both are present).
 
-How it works: `/account/login` emails a single-use, 15-min link → `/account/verify` sets a 30-day signed session cookie → `/account` lists the customer's orders (queried by their verified email — which orders already store, so there's barely any new schema). Reuses the Web-Crypto HMAC token primitive and the `EmailProvider` seam; swapping to OAuth = replacing `features/auth/customer.ts`.
+How it works: `/<locale>/account/login` emails a single-use, 15-min link → `/<locale>/account/verify` sets a 30-day signed session cookie → `/<locale>/account` lists the customer's orders (queried by their verified email — which orders already store, so there's barely any new schema). Reuses the Web-Crypto HMAC token primitive and the `EmailProvider` seam; swapping to OAuth = replacing `features/auth/customer.ts`.
 
 ```sh
 # needs: the AUTH_SECRET worker secret (provision scripts set it automatically)
@@ -637,6 +614,12 @@ The two list tools accept `limit` and `offset` and return the page alongside `to
 
 ```sh
 cd mcp && npm install && cd ..
+# mcp/wrangler.jsonc is gitignored (per-instance): render it from the template,
+# substituting this store's Worker name, KV/D1 names and the storefront's D1 id
+# (database_id in the root wrangler.jsonc):
+sed -e 's/__NAME__/kovio-mcp/g' -e 's/__DB_NAME__/kovio-db/g' \
+    -e 's/__DB_ID__/<database_id from wrangler.jsonc>/g' \
+    mcp/wrangler.template.jsonc > mcp/wrangler.jsonc
 cp mcp/.dev.vars.example mcp/.dev.vars      # set MCP_TOKEN
 npm run mcp:dev                              # local, shares the storefront's local D1
 npm run mcp:check                            # dry-run build
@@ -744,7 +727,7 @@ Complete payment with the Stripe **test** card `4242 4242 4242 4242` (any future
 
 ## Cost
 
-The default Worker, D1 database, and R2 bucket can run within Cloudflare's free-plan allowances for a small store. Usage above those allowances is billed under Cloudflare's current pricing. Payment processors, email providers, semantic search, and optional image transformations may have separate free allowances or fees (e.g. Resend's free tier is 100 emails/day across verified domains), so review the services you enable before going live.
+The default Worker, D1 database, and KV storage can run within Cloudflare's free-plan allowances for a small store. Usage above those allowances is billed under Cloudflare's current pricing. Payment processors, email providers, semantic search, and optional image transformations may have separate free allowances or fees (e.g. Resend's free tier is 100 emails/day across verified domains), so review the services you enable before going live.
 
 ## License
 
