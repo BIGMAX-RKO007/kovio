@@ -2,55 +2,55 @@
 
 > 生成日期 2026-12-03。基线：Medusa 24 Commerce Modules（Headless Commerce Platform，Express.js + Postgres + Redis）。
 > 最新产品定位（2026-12-05）：一人公司 / 个人独立站 + 少量精选 SKU + X（Twitter）社媒引流 + 面向海外多国买家。优先购物流转、跨国履约与通知，不再以 Medusa 全模块覆盖率为目标。
-> 第一、二节保留 2026-12-03 的初始 Medusa 差距快照；当前裁剪范围、交付状态与执行顺序以第三、四节为准。
+> 第一、二节为 2026-12-03 的 Medusa 差距基线，已按 2026-12-10 现状更新（建成/不做/仍缺失逐项标注）；当前裁剪范围、交付状态与执行顺序以第三、四节为准。
 > Kovio 架构约束：Cloudflare Workers + D1 SQLite + KV（无长驻进程、无 Redis、无 PostgreSQL JSONB）。
 
 ---
 
-## 一、Kovio 已覆盖或有基础的 Medusa 模块（9/24）
+## 一、Kovio 已覆盖或有基础的 Medusa 模块（9/24，2026-12-10 更新）
 
 | Medusa Module | Kovio 现状 | 完成度 |
 |---|---|---|
 | Product | 完整 + variants + 图片 + related_products + digital_file | ★★★★☆ |
-| Cart | KV session 购物车 + checkout reservation | ★★★☆☆ |
-| Order | 完整状态机（pending/paid/fulfilled/refunded）+ refunds + 通知时间戳 | ★★★★☆ |
-| Payment | Stripe + Demo + Lightning + OpenNode（build-time 选 provider） | ★★★☆☆ |
+| Cart | KV session 购物车 + checkout reservation + 两步访客结账（P4，2026-12-07） | ★★★☆☆ |
+| Order | 完整状态机（pending/paid/fulfilled/refunded）+ refunds 账本 + Outbox 通知（P6，真实投递已验 2026-12-10） | ★★★★☆ |
+| Payment | Stripe + Demo + Lightning + OpenNode（运行时设置 + 密钥保险库选轨，2026-12-10 已配 Stripe 并真实下单通过） | ★★★☆☆ |
 | Fulfillment | tracking_carrier + tracking_number + shipping_labels（migrations 0034-0038） | ★★★☆☆ |
 | Inventory | products.stock 单字段 + checkout reservation | ★★☆☆☆ |
 | Promotion | 单一 promo code 字段 orders.discount_cents | ★☆☆☆☆ |
-| Settings | settings 表（store_name / timezone / admin_password_hash / setup_complete） | ★★★☆☆ |
-| Store / Currency | config.ts build-time 单一 currency | ★☆☆☆☆ |
+| Settings | settings 全表运行时设置（店铺/支付/邮件/功能开关/运费·税务配置文档）+ 加密密钥保险库（`enc:*`） | ★★★★☆ |
+| Store / Currency | 店铺构建时单一结算币种（USD）+ P2 五币种展示切换（cookie） | ★★☆☆☆ |
 
 ---
 
-## 二、Medusa 有、Kovio 完全缺失的模块（15/24）
+## 二、Medusa 模块在 Kovio 的处置（15/24，2026-12-10 更新：✅已建 5 · 极简/子集已建 3 · 设计不做 3 · 暂缓 1 · 仍缺失未排期 3）
 
 ### 🔴 高难度（2~4 周 · 架构层面新增）
 
 | # | 模块 | 做什么 | Kovio 缺什么 | 为什么难 |
 |---|---|---|---|---|
-| 1 | Sales Channel / Region / Stock Location | 多站点、多 region、多仓库、多币种自动定价 | 单一 store、单一仓库、单一 currency | 新 Region 表 + 定价引擎 + 每个 region 独立库存池，完全重构 catalog/checkout 层 |
-| 2 | Inventory（多级） | 多仓库库存、预留库存、库存转移、安全库存 | 仅 products.stock 单数字 | 新 InventoryLevel / StockItem 表 + 原子性 reservation（SQLite 下无 SKIP LOCKED） |
-| 3 | Pricing Module | Volume 定价、Tier 定价、Customer-specific 定价 | 仅 Stripe coupon 级别 | 新 PriceRule / PriceSet 表 + 每次商品展示动态匹配 + 缓存策略 |
-| 4 | Notification Module | 订单邮件、密码重置、shipping 通知（SendGrid / SES / Webhook） | 无任何邮件发送能力 | Worker 无 SMTP，必须集成 MailChannels（Workers 邮件）或外部 ESP API；需要 email queue + 模板系统 |
-| 5 | Workflow Engine + Event Bus | Pub/Sub、异步任务重试、长流程编排 | 仅 cron 触发的 payment sweep（每 5 分钟） | Worker 无长驻、无 pub/sub。需在 KV/D1 自建事件队列或迁 Cloudflare Queues |
+| 1 | Sales Channel / Region / Stock Location | 多站点、多 region、多仓库、多币种自动定价 | 🟡 极简版已建（P5）：按国家/洲配送区 + 运费模板 + 满额包邮；多站点/多仓/按币种自动定价按设计不做（§三） | 新 Region 表 + 定价引擎 + 每个 region 独立库存池，完全重构 catalog/checkout 层 |
+| 2 | Inventory（多级） | 多仓库库存、预留库存、库存转移、安全库存 | 仅单仓 `products.stock` + 原子 reservation（当前范围已满足，§三明确不做多级） | 新 InventoryLevel / StockItem 表 + 原子性 reservation（SQLite 下无 SKIP LOCKED） |
+| 3 | Pricing Module | Volume 定价、Tier 定价、Customer-specific 定价 | 仅基础价 + 多币种展示（§三明确不做 PriceSet/Tier/客户专属价） | 新 PriceRule / PriceSet 表 + 每次商品展示动态匹配 + 缓存策略 |
+| 4 | Notification Module | 订单邮件、密码重置、shipping 通知（SendGrid / SES / Webhook） | ✅ 已建（P6）：Outbox 统一通知 + Resend 真实投递（2026-12-10 订单/退款/数字交付全链路 sent+delivered）；密码重置由 magic-link 覆盖 | Worker 无 SMTP，必须集成 MailChannels（Workers 邮件）或外部 ESP API；需要 email queue + 模板系统 |
+| 5 | Workflow Engine + Event Bus | Pub/Sub、异步任务重试、长流程编排 | 无通用 Workflow Engine（§三不做）；事件重试子集由 Outbox（通知）+ cron sweep（库存预留过期）覆盖 | Worker 无长驻、无 pub/sub。需在 KV/D1 自建事件队列或迁 Cloudflare Queues |
 
 ### 🟠 中难度（1~2 周 · 现有表扩展 + 新路由）
 
 | # | 模块 | 做什么 | Kovio 缺什么 | 难度点 |
 |---|---|---|---|---|
-| 6 | **Multi-currency / Exchange** | 多币种定价 + 汇率自动刷新 | 单一 usd（config.ts build-time） | 新 currency_rates 表 + Worker cron 拉汇率 + storefront price display 切换 |
-| 7 | **Customer Portal** | 注册/登录/订单历史/地址簿/密码重置 | config.ts 有 features.accounts 开关，未实现完整路由 | KV session（可复用）+ 密码哈希（可复用）+ 顾客邮箱验证 |
-| 8 | **Admin RBAC** | 多管理员、角色（owner/staff/editor/viewer）、细粒度权限 | 单密码入口，无多管理员 | 新 admins 表 + 角色枚举 + middleware 细粒度检查 |
-| 9 | **Promotion Engine** | 满减、买 A 送 B、品类限定、时间窗口 | 仅单一 promo code 字段 | 新 promotion_rules 表 + 规则表达式引擎（SQLite 下比 Postgres 难） |
-| 10 | **Tax Module** | 本地税 / VAT / Sales Tax 计算 | 仅 orders.tax_cents 占位，未实现 | Stripe Tax 绑定 + 地址→税率 lookup 接口 |
-| 11 | **API Keys / Service Access** | 商家 API key、Webhook 签名 | 无任何程序化访问能力 | 新 api_keys 表 + HMAC 签名中间件 |
+| 6 | **Multi-currency / Exchange** | 多币种定价 + 汇率自动刷新 | 🟡 展示子集已建（P2）：5 币种参考价（显式价优先/汇率兜底）+ 展示切换；按币种结账按范围不做（统一 USD 结算） | 新 currency_rates 表 + Worker cron 拉汇率 + storefront price display 切换 |
+| 7 | **Customer Portal** | 注册/登录/订单历史/地址簿/密码重置 | ✅ 代码已建（P1）：magic-link 登录/订单历史/地址簿（密码重置由 magic-link 承载）；生产 Accounts 开关未开（§6.5 可选验收） | KV session（可复用）+ 密码哈希（可复用）+ 顾客邮箱验证 |
+| 8 | **Admin RBAC** | 多管理员、角色（owner/staff/editor/viewer）、细粒度权限 | 单密码入口，无多管理员（§三明确不做，一人店） | 新 admins 表 + 角色枚举 + middleware 细粒度检查 |
+| 9 | **Promotion Engine** | 满减、买 A 送 B、品类限定、时间窗口 | 仅单一 promo code（Stripe promotion codes），规则引擎暂缓（§四暂停项） | 新 promotion_rules 表 + 规则表达式引擎（SQLite 下比 Postgres 难） |
+| 10 | **Tax Module** | 本地税 / VAT / Sales Tax 计算 | ✅ 已建轻量版（P7）：按国固定税率 + 含税/另加 + Stripe TaxRate 桥接（已部署；Stripe 沙箱 T08b/T08c 已实发通过，§6.4）；完整税务引擎不做（§三） | Stripe Tax 绑定 + 地址→税率 lookup 接口 |
+| 11 | **API Keys / Service Access** | 商家 API key、Webhook 签名 | ✅ 已建（P3）：api_keys 表 + HMAC 签名服务中间件（已部署 2026-12-06，迁移 0043） | 新 api_keys 表 + HMAC 签名中间件 |
 
 ### 🟢 低难度（< 1 周 · 改现有文件 + 加几个路由）
 
 | # | 模块 | 做什么 | Kovio 缺什么 | 怎么做 |
 |---|---|---|---|---|
-| 12 | **i18n / Translation Module** | 多语言路由 + 产品描述翻译 + storefront UI 本地化 | 完全缺失，单语言硬编码 | Astro getStaticPaths + locale 路由段 + 新 translations 表 + i18next 替换硬编码文案；storefront URL 变为 /:locale/... |
+| 12 | **i18n / Translation Module** | 多语言路由 + 产品描述翻译 + storefront UI 本地化 | ✅ 已建（P0）：7 locale 路由 + locale 文件（源头 `i18n-messages.json`）+ 运行时回退链（i18n-check 0 issues，2026-12-10） | Astro getStaticPaths + locale 路由段 + 新 translations 表 + i18next 替换硬编码文案；storefront URL 变为 /:locale/... |
 | 13 | Store Credit | 客户余额、礼品卡、退款转余额 | 无 | 新 store_credit / store_credit_tx 表 + checkout 抵扣 |
 | 14 | Loyalty Program | 积分、等级、兑换 | 无 | loyalty_points / loyalty_tiers 表 + 订单完成时加积分 |
 | 15 | Bulk / CSV Import | 批量 product CSV 导入 | 无 | 后台 import 路由，D1 INSERT ... ON CONFLICT UPDATE |
@@ -69,7 +69,8 @@
 | Admin RBAC（多管理员） | 当前只有一名运营者；沿用现有单管理员密码 / Cloudflare Access，不做 admins 表和角色权限矩阵 |
 | Inventory（多级 / 多仓） | 单仓 `products.stock` + 原子 reservation 已满足当前范围，不做 Stock Location、库存转移与多仓库存池 |
 | Pricing（PriceSet / Tier / Customer-specific） | 只做基础价 + 多币种展示；默认可统一 USD 结算，复杂定价引擎不做，Stripe 自动多币种结算仅作可选增强 |
-| Sales Channel（多站点） | 不做多站点与多渠道商品分发；只保留第四节的国家/洲配送、运费模板与满额包邮能力 |
+| Sales Channel（多站点） | 不做多站点与多渠道商品分发；只保留第四节的国家/洲配送、运费模板与满额包邮能力（P5 极简版已建） |
+| 完整税务引擎（多辖区申报/代扣） | P7 轻量固定税率 + Stripe Tax 桥接已覆盖当前范围（按国配置、含税/另加、数字订单保留 Stripe Tax）；完整申报/代扣代缴引擎不做，需要时用 Stripe Tax / Paddle 外包合规 |
 
 ---
 
@@ -81,10 +82,10 @@
 | **P1** | Customer Portal（可选增强） | 🟠 | 7~10 天 | 账号能力只用于历史订单与地址复用；Guest Checkout 优先，注册不作为购买前提 | 🟡 功能代码已完成（2026-12-04）：登录/订单历史/地址簿；线上开启 Accounts 与邮箱验收为可选增强 |
 | **P2** | Multi-currency / Exchange | 🟠 | 3~5 天 | 基础价 + 当地币参考价；允许统一 USD 结算，Stripe 自动多币种结算为可选增强 | 🟡 展示与汇率刷新已完成（2026-12-04）：5 币种、显式价格优先、汇率兜底；按最新范围，按所选币种结账不再是必做项 |
 | **P3** | API Keys | 🟢 | 3 天 | 简单表 + 中间件 | ✅ 已提交部署并完成线上迁移（2026-12-06）：commit `ebc0b76`，远程 D1 已应用 `0043`；未授权访问 service API 返回 401
-| **P4** | **Guest Checkout（核心）** | 🟢 | — | 游客免注册，按“选规格 → 填海外收货地址 → 调起支付”验收，整条链路不超过 3 步 | 🟢 已提交并部署（2026-12-07）：站内轨道默认直达地址页并内嵌运费选择，2 步调起支付（Stripe 保持 3 步）；生产当前仅 demo 轨道，配置真实支付密钥后即按默认轨道直达 |
-| **P5** | **Sales Channel / Region（核心极简版）** | 🟠 | — | 日本、美国、欧洲、东南亚等国家/洲可有不同运费；支持配送区、运费模板与满额包邮，不做多站点/多仓 | 🟡 完整方案已批准并写入 `p5-plan.md`；阶段 A–C 已完成（2026-12-07）：洲级快捷目的地展开 + Admin 接入 + 回归测试；阶段 D 核查完成（结账/Stripe 缺口未发现，回归与 targeted 门禁全绿）；阶段 E 买家侧浏览器验收完成（加购→报价→国家切换→运费选择），阶段交付结论：五阶段执行闭环成立；Stripe 托管页 test mode / 浏览器实拍项由单测覆盖 |
-| **P6** | **Notification / Email（核心刚需）** | 🟠 | — | 订单、支付、发货、退款与数字下载通知必须可靠；需要真实 ESP 投递、模板与失败重试闭环 | 🟡 代码侧已实现（2026-12-08）：provider Fail-Fast + 退款统一并入 Outbox（`order-refunded:<gen>`）+ 数字交付通知（`digital-delivery`，Token 下载链接）；待 ESP 选型/配置与线上端到端发送验收（选型要点见本节后附注） |
-| **P7** | **Tax Module（核心轻量版）** | 🟢 | — | 按国家配置固定税率与是否含税；商品页可明确标注 “Prices exclude import duties/taxes”；数字商品可选 Stripe Tax / Paddle 外包合规 | 🟡 代码侧已实施，§10 第一次审批建议已修复并复审通过（2026-12-09）：固定税率文档 + Admin 税务页（含 Preview）+ 三轨道同口径 + Stripe TaxRate 桥接（含税快照经 metadata 回落库）+ 订单/CSV/邮件/展示贯通 + 迁移 0044；Vitest 1042/1042、`astro check` 0、build 通过；已提交部署（`83b95a1`，远程迁移 0044 已应用，线上冒烟通过）；待 Stripe 沙箱 T08b/T08c 实发验收 |
+| **P4** | **Guest Checkout（核心）** | 🟢 | — | 游客免注册，按“选规格 → 填海外收货地址 → 调起支付”验收，整条链路不超过 3 步 | 🟢 已完成并真实验证（2026-12-07 提交部署；2026-12-10 Stripe 接通并完成 4242 真实下单，见 §6.2 证据） |
+| **P5** | **Sales Channel / Region（核心极简版）** | 🟠 | — | 日本、美国、欧洲、东南亚等国家/洲可有不同运费；支持配送区、运费模板与满额包邮，不做多站点/多仓 | ✅ 已完成（2026-12-07 五阶段执行闭环：洲级快捷目的地展开 + Admin 接入 + 结账/Stripe 回归全绿；托管页由 §6.2 真实下单覆盖） |
+| **P6** | **Notification / Email（核心刚需）** | 🟠 | — | 订单、支付、发货、退款与数字下载通知必须可靠；需要真实 ESP 投递、模板与失败重试闭环 | ✅ 已完成（2026-12-10）：Resend 选型并验证域名，订单/退款/数字交付通知真实投递 sent+delivered（§6.3 证据）；发货/登录链接/重发链三类模板渲染已验、真实发送随真实单流转再验 |
+| **P7** | **Tax Module（核心轻量版）** | 🟢 | — | 按国家配置固定税率与是否含税；商品页可明确标注 “Prices exclude import duties/taxes”；数字商品可选 Stripe Tax / Paddle 外包合规 | ✅ 已验收（2026-12-10），§10 第一次审批建议已修复并复审通过（2026-12-09）：固定税率文档 + Admin 税务页（含 Preview）+ 三轨道同口径 + Stripe TaxRate 桥接（含税快照经 metadata 回落库）+ 订单/CSV/邮件/展示贯通 + 迁移 0044；Vitest 1042/1042、`astro check` 0、build 通过；已提交部署（`83b95a1`，远程迁移 0044 已应用，线上冒烟通过）；Stripe 沙箱 T08b/T08c 已实发通过（§6.4），仅 live 缓存键隔离未实测 |
 | **P8** | Inventory（单仓） | 🟢 | 已覆盖 | 单仓基础库存 + checkout reservation 即可 | ✅ 当前范围已满足；多级库存、多仓与库存转移不做 |
 | **P9** | Pricing（基础） | 🟢 | 已覆盖 | 基础价 + P2 多币种展示；统一 USD 结算可先满足跨境销售 | ✅ 当前范围已覆盖；PriceSet、Tier 与客户专属价不做 |
 | **P10** | Admin RBAC（单管理员） | 🟢 | 已覆盖 | 一人店只需要单管理员入口 | ✅ 沿用现有密码 / Cloudflare Access；多管理员与角色矩阵不做 |
@@ -97,6 +98,7 @@
 > - 套餐限制：Workers Free 只能发往账户内已验证的 Destination Addresses（Dashboard → Email Service → Email Routing → Destination Addresses，邮件验证）；发往真实顾客需 Workers Paid（含 3,000 封/月，超出 $0.35/千封）。免费方案可改用 Resend（Admin → Settings → Email 填 API key）。
 > - Admin → Settings → Email：开启 + provider 选 `cloudflare`（无需 Resend key）+ `email_from` 必须是 onboard 域名下的地址（如 `orders@<domain>`）。两条 provider 路径代码均已就绪，切换无需改代码。
 > - 验收顺序：先发已验证自有邮箱 → 真实订单/退款/数字交付触发 outbox 直至 `state='sent'` → 升级 Paid 后发真实顾客。
+> - ✅ 决议（2026-12-10）：选定 **Resend**（已验证域名可发外部收件人，免费档 100 封/日），Cloudflare Email Sending 路线不采用；验收证据见 §6.3。本附注为选型期参考，保留备查。
 
 ---
 
