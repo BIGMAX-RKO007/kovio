@@ -5,6 +5,25 @@
 
 ---
 
+## 2026-12-10 · 第 36 次更新（§六 6.3 邮件全链路验收通过 + Resend key 校验修复）
+
+### 原因
+用户授权助手直接执行 6.6 计划；邮件验收中发现 P6 的 Resend key 格式校验过严，真实 key 被拒发。
+
+### 内容
+- Stripe Webhook 通过 API 补订 `charge.refunded`（端点 22 事件 enabled）
+- Resend 域名复核：`shop.fanxiao.link` status=verified（DKIM TXT + rsend/send CNAME 均在公共 DNS）
+- 修复（PR #20，已部署 Version `597b4ef1-8548-4a5f-b259-ac68fd4e2945`）：`RESEND_KEY_PATTERN` 放宽为 `[A-Za-z0-9_-]`——原正则排除 `_`/`-`，合法 key 在保存后仍被 `getEmailProvider` 拒用，Send test 误报 unconfigured；新增回归测试，7/7 通过
+- Admin Email 启用（Resend + orders@shop.fanxiao.link）；Send test 至站长 Gmail：Resend last_event=delivered
+- 三类通知实发验收：测试单 `ord_vs0wvxgzpr`（4242 支付 → Stripe API 全额退款）的 customer-receipt / owner-notification / order-refunded:2 全部 `state='sent'`，订单状态机走到 refunded；新建数字商品 `Digital Download Test`（$5，file_key 已存 KV），纯数字会话无配送段，支付后 digital-delivery sent、订单页 Downloads 出现、Resend 三封（receipt/refund/downloads）均 delivered
+- 已知测试残留：发往 example.com 的两封被 Resend 422 拒绝（保留域名限制，非代码 bug），将按 MAX_ATTEMPTS=5 自动 dead；4 笔测试订单与数字测试商品待正式营业前清理
+
+### 结果
+- §六 6.1 / 6.2 / 6.3 全部收口；剩余 6.4 Stripe Tax 沙箱（Origin address + test 税务注册 → T08b/T08c）
+- 全程生产数据只读核验（D1 SELECT / Stripe GET / Resend GET），写操作仅为测试单、退款与测试商品创建
+
+---
+
 ## 2026-12-10 · 第 35 次更新（Admin 保存 500 修复上线 + §六 6.1/6.2 收口 + D7 关闭）
 
 ### 原因
