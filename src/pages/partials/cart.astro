@@ -1,12 +1,22 @@
 ---
 import { env } from 'cloudflare:workers';
-import { formatPrice } from '../../config';
+import { getConfig } from '../../config';
+import { formatMoney } from '../../money';
 import { readCart, resolveCart, cartCount } from '../../features/cart/cart';
+import {
+  currencyForLocale,
+  dualPriceText,
+  fallbackCurrency,
+  listCurrencies,
+  withBaseCurrency,
+} from '../../features/currency';
 import ProductImage from '../../features/products/ProductImage.astro';
 import { getSetting } from '../../features/settings/db';
 import { DEFAULT_LOCALE } from '../../i18n/config';
+import { createTranslator } from '../../i18n/ui';
 import { localizedPath } from '../../i18n/url';
 const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = createTranslator(locale);
 
 // Astro partial: renders ONLY this fragment (no surrounding document), so the
 // cart drawer can fetch and inject it. Server-rendered, so pricing/stock still
@@ -21,6 +31,27 @@ const [{ lines, subtotalCents }, imageDeliverySetting] = await Promise.all([
 ]);
 const imageDelivery = imageDeliverySetting === 'cloudflare' ? 'cloudflare' : 'original';
 const count = cartCount(cart);
+
+// Dual pricing (P2-1): the drawer is another rendering of the same cart data
+// as /cart, so line amounts and the subtotal show the approximate display
+// price with the exact settlement amount in parentheses — never settlement-
+// only. Partials bypass the document middleware batch, so resolve the
+// locale's display currency here (dynamic drawer fetch, not edge-cached).
+const baseCurrency = getConfig().currency.toUpperCase();
+let displayCurrency = fallbackCurrency(baseCurrency);
+try {
+  const rows = withBaseCurrency(await listCurrencies(env.DB), baseCurrency);
+  displayCurrency = currencyForLocale(rows, locale, baseCurrency);
+} catch {
+  // Currency table unavailable → settlement-only single prices.
+}
+const dual = (cents: number) =>
+  dualPriceText(
+    cents,
+    { base: baseCurrency, display: displayCurrency.code, rate: displayCurrency.rate_to_base },
+    formatMoney,
+    t('store.price.approx'),
+  );
 ---
 
 <div data-cart-count={count}>
@@ -55,7 +86,7 @@ const count = cartCount(cart);
                   </span>
                 )}
                 <span class="mt-1 text-xs tabular-nums text-muted">
-                  {formatPrice(l.unitPriceCents)}
+                  {dual(l.unitPriceCents)}
                 </span>
                 <div class="mt-auto flex items-center gap-4 pt-2">
                   <form method="POST" action="/api/cart" class="flex items-center gap-2">
@@ -89,7 +120,7 @@ const count = cartCount(cart);
                   </form>
                 </div>
               </div>
-              <span class="shrink-0 text-sm tabular-nums">{formatPrice(l.lineTotalCents)}</span>
+              <span class="shrink-0 text-sm tabular-nums">{dual(l.lineTotalCents)}</span>
             </li>
           ))}
         </ul>
@@ -97,7 +128,7 @@ const count = cartCount(cart);
         <div class="mt-6 border-t border-line pt-4">
           <div class="flex items-center justify-between">
             <span class="text-xs uppercase tracking-widest text-muted">Subtotal</span>
-            <span class="text-lg tabular-nums">{formatPrice(subtotalCents)}</span>
+            <span class="text-lg tabular-nums">{dual(subtotalCents)}</span>
           </div>
           <a
             href={localizedPath(locale, '/express')}
