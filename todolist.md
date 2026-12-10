@@ -43,7 +43,7 @@
 | 7 | **Customer Portal** | 注册/登录/订单历史/地址簿/密码重置 | ✅ 代码已建（P1）：magic-link 登录/订单历史/地址簿（密码重置由 magic-link 承载）；生产 Accounts 开关未开（§6.5 可选验收） | KV session（可复用）+ 密码哈希（可复用）+ 顾客邮箱验证 |
 | 8 | **Admin RBAC** | 多管理员、角色（owner/staff/editor/viewer）、细粒度权限 | 单密码入口，无多管理员（§三明确不做，一人店） | 新 admins 表 + 角色枚举 + middleware 细粒度检查 |
 | 9 | **Promotion Engine** | 满减、买 A 送 B、品类限定、时间窗口 | 仅单一 promo code（Stripe promotion codes），规则引擎暂缓（§四暂停项） | 新 promotion_rules 表 + 规则表达式引擎（SQLite 下比 Postgres 难） |
-| 10 | **Tax Module** | 本地税 / VAT / Sales Tax 计算 | ✅ 已建轻量版（P7）：按国固定税率 + 含税/另加 + Stripe TaxRate 桥接（已部署；Stripe 沙箱 T08b/T08c 进行中，§6.4）；完整税务引擎不做（§三） | Stripe Tax 绑定 + 地址→税率 lookup 接口 |
+| 10 | **Tax Module** | 本地税 / VAT / Sales Tax 计算 | ✅ 已建轻量版（P7）：按国固定税率 + 含税/另加 + Stripe TaxRate 桥接（已部署；Stripe 沙箱 T08b/T08c 已实发通过，§6.4）；完整税务引擎不做（§三） | Stripe Tax 绑定 + 地址→税率 lookup 接口 |
 | 11 | **API Keys / Service Access** | 商家 API key、Webhook 签名 | ✅ 已建（P3）：api_keys 表 + HMAC 签名服务中间件（已部署 2026-12-06，迁移 0043） | 新 api_keys 表 + HMAC 签名中间件 |
 
 ### 🟢 低难度（< 1 周 · 改现有文件 + 加几个路由）
@@ -85,7 +85,7 @@
 | **P4** | **Guest Checkout（核心）** | 🟢 | — | 游客免注册，按“选规格 → 填海外收货地址 → 调起支付”验收，整条链路不超过 3 步 | 🟢 已完成并真实验证（2026-12-07 提交部署；2026-12-10 Stripe 接通并完成 4242 真实下单，见 §6.2 证据） |
 | **P5** | **Sales Channel / Region（核心极简版）** | 🟠 | — | 日本、美国、欧洲、东南亚等国家/洲可有不同运费；支持配送区、运费模板与满额包邮，不做多站点/多仓 | ✅ 已完成（2026-12-07 五阶段执行闭环：洲级快捷目的地展开 + Admin 接入 + 结账/Stripe 回归全绿；托管页由 §6.2 真实下单覆盖） |
 | **P6** | **Notification / Email（核心刚需）** | 🟠 | — | 订单、支付、发货、退款与数字下载通知必须可靠；需要真实 ESP 投递、模板与失败重试闭环 | ✅ 已完成（2026-12-10）：Resend 选型并验证域名，订单/退款/数字交付通知真实投递 sent+delivered（§6.3 证据）；发货/登录链接/重发链三类模板渲染已验、真实发送随真实单流转再验 |
-| **P7** | **Tax Module（核心轻量版）** | 🟢 | — | 按国家配置固定税率与是否含税；商品页可明确标注 “Prices exclude import duties/taxes”；数字商品可选 Stripe Tax / Paddle 外包合规 | 🟡 代码侧已实施，§10 第一次审批建议已修复并复审通过（2026-12-09）：固定税率文档 + Admin 税务页（含 Preview）+ 三轨道同口径 + Stripe TaxRate 桥接（含税快照经 metadata 回落库）+ 订单/CSV/邮件/展示贯通 + 迁移 0044；Vitest 1042/1042、`astro check` 0、build 通过；已提交部署（`83b95a1`，远程迁移 0044 已应用，线上冒烟通过）；Stripe 沙箱 T08b/T08c 实发进行中（§6.4） |
+| **P7** | **Tax Module（核心轻量版）** | 🟢 | — | 按国家配置固定税率与是否含税；商品页可明确标注 “Prices exclude import duties/taxes”；数字商品可选 Stripe Tax / Paddle 外包合规 | ✅ 已验收（2026-12-10），§10 第一次审批建议已修复并复审通过（2026-12-09）：固定税率文档 + Admin 税务页（含 Preview）+ 三轨道同口径 + Stripe TaxRate 桥接（含税快照经 metadata 回落库）+ 订单/CSV/邮件/展示贯通 + 迁移 0044；Vitest 1042/1042、`astro check` 0、build 通过；已提交部署（`83b95a1`，远程迁移 0044 已应用，线上冒烟通过）；Stripe 沙箱 T08b/T08c 已实发通过（§6.4），仅 live 缓存键隔离未实测 |
 | **P8** | Inventory（单仓） | 🟢 | 已覆盖 | 单仓基础库存 + checkout reservation 即可 | ✅ 当前范围已满足；多级库存、多仓与库存转移不做 |
 | **P9** | Pricing（基础） | 🟢 | 已覆盖 | 基础价 + P2 多币种展示；统一 USD 结算可先满足跨境销售 | ✅ 当前范围已覆盖；PriceSet、Tier 与客户专属价不做 |
 | **P10** | Admin RBAC（单管理员） | 🟢 | 已覆盖 | 一人店只需要单管理员入口 | ✅ 沿用现有密码 / Cloudflare Access；多管理员与角色矩阵不做 |
