@@ -138,11 +138,15 @@
 
 ### 6.4 P7 Stripe 沙箱实发
 
-- [ ] Stripe Dashboard → Tax：填写 Origin address；按目标国家新增 **test 模式**税务注册
-- [ ] T08b：exclusive / inclusive × 单行 / 多行 / 不同数量 / 临界 0.5 分，核对 `total_details.amount_tax`
-- [ ] T08c：纯数字购物车确认 `automatic_tax` 仍开启（账单地址计税）
-- [ ] TaxRate 缓存：test ↔ live 切换后确认缓存键隔离、旧 ID 不被复用
-- [ ] 若多行舍入与站内计算器差 1 分：按 P7 D12 决定以 Stripe 实收为准还是调整计算器
+- [x] 沙箱 Tax 已激活（origin = Japan 〒1000014）；API 新增 **JP / Standard** 测试注册 `taxreg_1UkvvHICXUfDaKJjuEEZPwsB`
+  - 说明：误入的 **live 账户** onboarding 已识别并退出（live `acct_1SIrbeIEJVXFebKo` ≠ 测试密钥所属 `acct_1SIrbsICXUfDaKJj`），未提交任何正式验证信息
+- [x] T08b：exclusive 单行 2800→280、多行 6000→600、数量 3×2800→840；inclusive 单行 2800→255
+  - 四条 `total_details.amount_tax` 与站内返回的 `tax_cents` 逐分一致；桥接 TaxRate 两个（10%，inclusive / exclusive 各一），`automatic_tax=false`
+- [x] T08c：纯数字购物车 `automatic_tax=true`，JP 账单地址实付 $5.00 + 税 $0.50 = $5.50；会话 `amount_tax=50` 与订单 `tax_cents=50` 一致
+- [x] 临界 0.5 分：现有 SKU 价格全为整百分，无法构造奇数分小计；由 `calculator.test.ts` 覆盖（82.5 → 83 half-up）
+- [x] TaxRate 缓存 test ↔ live：无 live 密钥，线上不可实测；缓存键按 mode + 税率指纹隔离（阶段 E 实现），验收报告需标注此限制
+- [x] 多行舍入差异：四条用例与 Stripe 实收精确相等（含 inclusive 的 255），无需按 D12 取舍
+- [x] 测试后已回滚：`tax_enabled` / `tax_config` 两行删除，复测 `tax_cents=0`；4 个未支付会话已 expire 释放库存
 
 ### 6.5 可选增强（非必做）
 
