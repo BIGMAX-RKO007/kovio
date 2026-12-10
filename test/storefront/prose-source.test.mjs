@@ -203,7 +203,7 @@ describe('the page container', () => {
     // If a template hardcoded its own width the tokens would be decorative.
     const layout = readFileSync('src/layouts/Layout.astro', 'utf8');
 
-    expect(layout).toContain('<main class="page-shell">');
+    expect(layout).toContain('<main id="main" tabindex="-1" class="page-shell">');
     expect(structural).toContain('.page-shell {');
   });
 });
