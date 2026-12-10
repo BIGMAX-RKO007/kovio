@@ -119,6 +119,8 @@ export interface CatalogPageOptions {
   delivery: ImageDelivery | undefined;
   /** Display currency + conversion/override lookup for card prices. */
   price: DisplayPriceContext;
+  /** Localized "Approx." label for dual-price rendering (t('store.price.approx')). */
+  approxLabel: string;
   eyebrow: string;
   heading: string;
 }
@@ -191,6 +193,8 @@ export async function loadCatalogPage(
         baseUrl: options.imageBaseUrl,
         delivery: options.delivery,
         currency: options.price.display,
+        priceCtx: options.price,
+        approxLabel: options.approxLabel,
         sizes: CARD_SIZES,
         // Only the first card is the page's likely LCP image.
         priority: index === 0,

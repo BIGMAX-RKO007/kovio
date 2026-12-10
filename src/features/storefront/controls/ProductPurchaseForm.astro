@@ -60,6 +60,7 @@ const showAny = model.showAddToCart || model.showBuyNow;
                       disabled={variant.soldOut}
                       checked={variant.defaultSelected}
                       data-price={variant.priceCents}
+                      data-base-price={variant.basePriceCents}
                       data-image-id={variant.imageAnchor}
                       class="accent-brand"
                     />
@@ -87,6 +88,7 @@ const showAny = model.showAddToCart || model.showBuyNow;
                       name="extra"
                       value={extra.id}
                       data-price={extra.priceDeltaCents}
+                      data-base-price={extra.basePriceDeltaCents}
                       class="accent-brand"
                     />
                     <span>{extra.label}</span>

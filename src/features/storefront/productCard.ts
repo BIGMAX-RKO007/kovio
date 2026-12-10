@@ -6,6 +6,7 @@ import { formatMoney } from '../../money';
 import type { ProductCardModel, StorefrontImage } from './models';
 import { localizedPath } from '../../i18n/url';
 import type { Locale } from '../../i18n/config';
+import type { DisplayPriceContext } from '../currency/price';
 
 /**
  * Builders that turn authoritative product data into the presentation models
@@ -67,6 +68,15 @@ export interface ProductCardOptions extends StorefrontImageOptions {
    * pass the store's configured currency.
    */
   currency: string;
+  /**
+   * When the display currency differs from settlement, the card shows the
+   * approximate display price plus the exact settlement amount in
+   * parentheses (D6 dual pricing). `priceCtx` supplies both codes; rows
+   * converted by `withDisplayPrices` carry `base_price_cents` for the
+   * settlement figure. Absent either, the card shows the single price.
+   */
+  priceCtx?: DisplayPriceContext;
+  approxLabel?: string;
 }
 
 /**
@@ -78,6 +88,12 @@ export function buildProductCard(
   product: Product,
   options: ProductCardOptions,
 ): ProductCardModel {
+  const approx = formatMoney(product.price_cents, options.currency);
+  const baseCents = (product as { base_price_cents?: number }).base_price_cents;
+  const formattedPrice =
+    options.priceCtx && options.approxLabel && baseCents != null && options.priceCtx.display !== options.priceCtx.base
+      ? `${options.approxLabel} ${approx} (${formatMoney(baseCents, options.priceCtx.base)})`
+      : approx;
   return {
     id: requirePublicId(product.public_id, product.id, 'product'),
     name: product.name,
@@ -85,7 +101,7 @@ export function buildProductCard(
     image: buildStorefrontImage(product.image_key, product.name, options),
     // The store's currency, not the row's: a product row can carry a legacy
     // currency, and the catalog has always displayed one consistent currency.
-    formattedPrice: formatMoney(product.price_cents, options.currency),
+    formattedPrice,
     // Availability only — never the count. `stockState` is the authoritative
     // classification; re-deriving `stock > 0` here would fork that rule.
     inStock: stockState(product.stock) !== 'out',

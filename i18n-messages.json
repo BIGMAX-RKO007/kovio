@@ -203,7 +203,8 @@
     "store.cart.discount": "Discount",
     "store.cart.tax": "Tax",
     "store.cart.tax_included": "Tax included",
-    "store.cart.tax_note": "Prices may exclude import duties and taxes."
+    "store.cart.tax_note": "Prices may exclude import duties and taxes.",
+    "store.price.approx": "Approx."
   },
   "ja": {
     "store.nav.search": "検索",
@@ -405,7 +406,8 @@
     "store.cart.discount": "割引",
     "store.cart.tax": "税",
     "store.cart.tax_included": "税込",
-    "store.cart.tax_note": "価格に輸入関税・税金が含まれない場合があります。"
+    "store.cart.tax_note": "価格に輸入関税・税金が含まれない場合があります。",
+    "store.price.approx": "約"
   },
   "fr": {
     "store.nav.search": "Recherche",
@@ -607,7 +609,8 @@
     "store.cart.discount": "Remise",
     "store.cart.tax": "Taxe",
     "store.cart.tax_included": "Taxe incluse",
-    "store.cart.tax_note": "Les prix peuvent exclure les droits et taxes à l'importation."
+    "store.cart.tax_note": "Les prix peuvent exclure les droits et taxes à l'importation.",
+    "store.price.approx": "Env."
   },
   "de": {
     "store.nav.search": "Suche",
@@ -808,7 +811,8 @@
     "store.cart.discount": "Rabatt",
     "store.cart.tax": "Steuer",
     "store.cart.tax_included": "Steuer inbegriffen",
-    "store.cart.tax_note": "Preise können Einfuhrabgaben und Steuern ausschließen."
+    "store.cart.tax_note": "Preise können Einfuhrabgaben und Steuern ausschließen.",
+    "store.price.approx": "Ca."
   },
   "it": {
     "store.nav.search": "Ricerca",
@@ -1009,7 +1013,8 @@
     "store.cart.discount": "Sconto",
     "store.cart.tax": "Imposta",
     "store.cart.tax_included": "Imposta inclusa",
-    "store.cart.tax_note": "I prezzi possono escludere dazi e imposte di importazione."
+    "store.cart.tax_note": "I prezzi possono escludere dazi e imposte di importazione.",
+    "store.price.approx": "Circa"
   },
   "es": {
     "store.nav.search": "Buscar",
@@ -1210,7 +1215,8 @@
     "store.cart.discount": "Descuento",
     "store.cart.tax": "Impuesto",
     "store.cart.tax_included": "Impuesto incluido",
-    "store.cart.tax_note": "Los precios pueden excluir aranceles e impuestos de importación."
+    "store.cart.tax_note": "Los precios pueden excluir aranceles e impuestos de importación.",
+    "store.price.approx": "Aprox."
   },
   "pt-BR": {
     "store.nav.search": "Pesquisar",
@@ -1412,6 +1418,7 @@
     "store.cart.discount": "Desconto",
     "store.cart.tax": "Imposto",
     "store.cart.tax_included": "Imposto incluído",
-    "store.cart.tax_note": "Os preços podem excluir impostos e taxas de importação."
+    "store.cart.tax_note": "Os preços podem excluir impostos e taxas de importação.",
+    "store.price.approx": "Aprox."
   }
 }

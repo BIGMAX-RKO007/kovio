@@ -7,7 +7,9 @@ const t = createTranslator(locale);
 export const prerender = false;
 import { env } from 'cloudflare:workers';
 import Layout from '../../layouts/Layout.astro';
-import { getConfig, formatPrice } from '../../config.ts';
+import { getConfig } from '../../config.ts';
+import { formatMoney } from '../../money.ts';
+import { dualPriceText } from '../../features/currency/price.ts';
 import { readCart, resolveCart } from '../../features/cart/cart.ts';
 import { getProductByPublicId, type Product } from '../../features/products/db.ts';
 import { listVariants, getExtrasByPublicIds, type ProductVariant } from '../../features/products/variants.ts';
@@ -133,6 +135,16 @@ if (lines.length === 0) return Astro.redirect(localizedPath(locale, '/cart'), 30
 
 const subtotalCents = lines.reduce((s, l) => s + l.unitPriceCents * l.qty, 0);
 const currency = cfg.currency;
+// Dual pricing (D6): approximate local figure first, exact settlement amount
+// in parentheses; single price when display == settlement. The second arg is
+// accepted for call-site symmetry but deliberately unused — conversion always
+// uses the current base-currency config, never a per-order currency.
+const dualCtx = {
+  base: getConfig().currency.toUpperCase(),
+  display: Astro.locals.displayCurrency?.code ?? getConfig().currency.toUpperCase(),
+  rate: Astro.locals.displayCurrency?.rate_to_base ?? 1,
+};
+const dual = (cents: number, _currency?: string) => dualPriceText(cents, dualCtx, formatMoney, t('store.price.approx'));
 const effectiveShipping = shippingFor(Astro.locals.settings).config;
 const knownCountries = allowedCountries(effectiveShipping);
 const shipsAnywhere = hasCatchAllZone(effectiveShipping);
@@ -469,13 +481,13 @@ const hasErrors = errors.length > 0;
     }
     <h1 class="mb-1 font-serif text-3xl tracking-tight sm:text-4xl">{t('store.checkout.heading')}</h1>
     <p class="mb-6 text-sm text-muted">
-      {t('store.cart.subtotal')} {formatPrice(subtotalCents, currency)} · {lines.length}
+      {t('store.cart.subtotal')} {dual(subtotalCents, currency)} · {lines.length}
       {t(lines.length === 1 ? 'store.cart.item' : 'store.cart.items')}
     </p>
     {tax.quote.taxCents > 0 && (
       <p class="mb-2 text-sm text-muted">
         {tax.quote.inclusive ? t('store.cart.tax_included') : t('store.cart.tax')}{' '}
-        {formatPrice(tax.quote.taxCents, currency)}
+        {dual(tax.quote.taxCents, currency)}
       </p>
     )}
     <p class="mb-6 text-xs text-faint">{t('store.cart.tax_note')}</p>
@@ -527,8 +539,8 @@ const hasErrors = errors.length > 0;
                   {o.label}
                 </span>
                 <span class="text-muted">
-                  {o.amountCents === 0 ? t('store.checkout.free') : formatPrice(o.amountCents, currency)} · total{' '}
-                  {formatPrice(totalWithTax(subtotalCents, o.amountCents, taxAmount), currency)}
+                  {o.amountCents === 0 ? t('store.checkout.free') : dual(o.amountCents, currency)} · total{' '}
+                  {dual(totalWithTax(subtotalCents, o.amountCents, taxAmount), currency)}
                 </span>
               </label>
             ))}
@@ -563,7 +575,7 @@ const hasErrors = errors.length > 0;
             />
           </label>
           <p class="text-sm text-muted">
-            {t('store.cart.total')} {formatPrice(totalWithTax(subtotalCents, 0, taxAmount), currency)}
+            {t('store.cart.total')} {dual(totalWithTax(subtotalCents, 0, taxAmount), currency)}
           </p>
           <button
             type="submit"
@@ -652,8 +664,8 @@ const hasErrors = errors.length > 0;
                 >
                   {rate.label} · {rate.amountCents === 0
                     ? t('store.checkout.free')
-                    : formatPrice(rate.amountCents, currency)} · {t('store.cart.total')}{' '}
-                  {formatPrice(totalWithTax(subtotalCents, rate.amountCents, taxAmount), currency)}
+                    : dual(rate.amountCents, currency)} · {t('store.cart.total')}{' '}
+                  {dual(totalWithTax(subtotalCents, rate.amountCents, taxAmount), currency)}
                 </option>
               ))}
             </select>

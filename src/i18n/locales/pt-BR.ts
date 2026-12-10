@@ -200,6 +200,7 @@ const messages = {
   "store.cart.tax": "Imposto",
   "store.cart.tax_included": "Imposto incluído",
   "store.cart.tax_note": "Os preços podem excluir impostos e taxas de importação.",
+  "store.price.approx": "Aprox.",
 } as const;
 
 export default messages;

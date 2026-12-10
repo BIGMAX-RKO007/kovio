@@ -4,7 +4,6 @@ import StoreNav from '../../features/storefront/controls/StoreNav.astro';
 import StoreSearch from '../../features/storefront/controls/StoreSearch.astro';
 import StoreCartControl from '../../features/storefront/controls/StoreCartControl.astro';
 import StoreAccountControl from '../../features/storefront/controls/StoreAccountControl.astro';
-import StoreCurrencyControl from '../../features/storefront/controls/StoreCurrencyControl.astro';
 const t = Astro.props.t;
 
 /**
@@ -76,7 +75,7 @@ const { model } = Astro.props;
       <StoreNav t={t} links={model.headerLinks} />
       {/* Search input is desktop-only; give mobile a link to the search page. */}
       <a href={model.search.action} class="hover:text-brand sm:hidden">{t('store.nav.search')}</a>
-      {model.currency && <StoreCurrencyControl t={t} model={model.currency} />}
+      {/* Display currency is locale-derived (D6); no manual switcher. */}
       {model.cart.enabled && <StoreCartControl t={t} href={model.cart.href} />}
       {model.account.enabled && <StoreAccountControl t={t} href={model.account.href} />}
     </nav>

@@ -37,6 +37,7 @@ const model = await loadCatalogPage(env.DB, {
   responseHeaders: Astro.response.headers,
   imageBaseUrl: config.images.baseUrl,
   price: priceContextFor(env.DB, config.currency, displayCurrency),
+  approxLabel: t('store.price.approx'),
   delivery: Astro.locals.settings?.imageDelivery,
   eyebrow,
   heading,

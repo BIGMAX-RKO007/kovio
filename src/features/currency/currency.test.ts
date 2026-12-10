@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   convertCents,
+  currencyForLocale,
   displayCents,
+  dualPriceText,
   parseCurrencies,
   productCents,
   resolveCurrency,
@@ -78,5 +80,44 @@ describe('display prices', () => {
     expect(priced[0].price_cents).toBe(1000);
     expect(overridesFor).not.toHaveBeenCalled();
     expect(displayCents(1000, { base: 'USD', display: 'USD', rate: 1 })).toBe(1000);
+  });
+
+  it('attaches the settlement cents for dual-price rendering', async () => {
+    const priced = await withDisplayPrices([{ id: 1, price_cents: 1000 }], ctx);
+    expect(priced[0]).toMatchObject({ price_cents: 920, base_price_cents: 1000 });
+  });
+});
+
+describe('currencyForLocale', () => {
+  const usd = { code: 'USD', name: 'US Dollar', symbol: '$', rate_to_base: 1 };
+  const brl = { code: 'BRL', name: 'Brazilian Real', symbol: 'R$', rate_to_base: 5.4 };
+  const all = [usd, eur, jpy, brl];
+
+  it('maps locales to their default display currency', () => {
+    expect(currencyForLocale(all, 'ja', 'USD').code).toBe('JPY');
+    expect(currencyForLocale(all, 'en', 'USD').code).toBe('USD');
+    expect(currencyForLocale(all, 'de', 'USD').code).toBe('EUR');
+    expect(currencyForLocale(all, 'fr', 'USD').code).toBe('EUR');
+    expect(currencyForLocale(all, 'pt-BR', 'USD').code).toBe('BRL');
+  });
+
+  it('falls back to the base currency when the locale currency is not offered', () => {
+    expect(currencyForLocale([usd, eur], 'pt-BR', 'USD').code).toBe('USD');
+    expect(currencyForLocale([usd, eur], 'xx', 'USD').code).toBe('USD');
+    expect(currencyForLocale([], 'ja', 'USD').code).toBe('USD');
+  });
+});
+
+describe('dualPriceText', () => {
+  const fmt = (cents: number, code: string) => `${code}:${cents}`;
+  const jpyCtx: DisplayPriceContext = { base: 'USD', display: 'JPY', rate: 150 };
+
+  it('shows approx local price plus exact settlement amount', () => {
+    expect(dualPriceText(500, jpyCtx, fmt, 'Approx.')).toBe('Approx. JPY:750 (USD:500)');
+  });
+
+  it('is a single price when display equals settlement or the rate is unusable', () => {
+    expect(dualPriceText(500, { base: 'USD', display: 'USD', rate: 1 }, fmt, 'Approx.')).toBe('USD:500');
+    expect(dualPriceText(500, { base: 'USD', display: 'JPY', rate: 0 }, fmt, 'Approx.')).toBe('USD:500');
   });
 });

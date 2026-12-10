@@ -199,6 +199,7 @@ const messages = {
   "store.cart.tax": "Imposta",
   "store.cart.tax_included": "Imposta inclusa",
   "store.cart.tax_note": "I prezzi possono escludere dazi e imposte di importazione.",
+  "store.price.approx": "Circa",
   "store.product.in_stock": "Disponibile",
 } as const;
 

@@ -181,6 +181,18 @@ export async function loadProductDetail(
     ? Math.min(...variantPrices)
     : productCents(product.id, product.price_cents, options.price, overrides);
   const priceVaries = hasVariants && Math.min(...variantPrices) !== Math.max(...variantPrices);
+  // Dual pricing (D6): approx display figure first, exact settlement amount
+  // in parentheses — only when the display currency differs from settlement.
+  // The settlement figure tracks the variant behind the lowest display price,
+  // so the pair can never describe two different variants.
+  const cheapestVariant = hasVariants
+    ? variants[variantPrices.indexOf(Math.min(...variantPrices))]
+    : undefined;
+  const basePriceCents = cheapestVariant?.price_cents ?? product.price_cents;
+  const formattedPrice =
+    options.price.display !== options.price.base
+      ? `${createTranslator(options.locale)('store.price.approx')} ${formatMoney(displayPriceCents, options.price.display)} (${formatMoney(basePriceCents, options.price.base)})`
+      : formatMoney(displayPriceCents, options.price.display);
 
   // A variant's linked image reaches the markup as the gallery anchor — a pimg_
   // public ID, never the row FK and never the storage key. The old image_key
@@ -273,8 +285,10 @@ export async function loadProductDetail(
       descriptionHtml: localizedProduct.description
         ? renderMarkdown(localizedProduct.description, { baseUrl: options.imageBaseUrl })
         : null,
-      formattedPrice: formatMoney(displayPriceCents, options.price.display),
+      formattedPrice,
       priceCents: displayPriceCents,
+      basePriceCents,
+      settlementCurrency: options.price.base,
       currency: options.price.display,
       priceVaries,
       soldOut,
@@ -289,26 +303,30 @@ export async function loadProductDetail(
       })),
       images,
       heroImage: heroImage(localizedProduct, options),
-      related: localizedRelated.map((candidate) =>
-        buildProductCard(
-          {
-            ...candidate,
-            price_cents: productCents(
-              candidate.id,
-              candidate.price_cents,
-              options.price,
-              overrides,
-            ),
-          },
+      related: localizedRelated.map((candidate) => {
+        const relatedRow = {
+          ...candidate,
+          base_price_cents: candidate.price_cents,
+          price_cents: productCents(
+            candidate.id,
+            candidate.price_cents,
+            options.price,
+            overrides,
+          ),
+        };
+        return buildProductCard(
+          relatedRow,
           {
             locale: options.locale,
             baseUrl: options.imageBaseUrl,
             delivery: options.delivery,
             currency: options.price.display,
+            priceCtx: options.price,
+            approxLabel: createTranslator(options.locale)('store.price.approx'),
             sizes: RELATED_CARD_SIZES,
           },
-        ),
-      ),
+        );
+      }),
       backHref: localizedPath(options.locale, catalogPath(options.settings?.homePage)),
       error: options.searchParams.get('error'),
     },
@@ -333,6 +351,7 @@ export async function loadProductDetail(
           label: variant.label,
           formattedPrice: formatMoney(priceCents, options.price.display),
           priceCents,
+          basePriceCents: variant.price_cents,
           soldOut: variant.stock <= 0,
           defaultSelected: index === firstInStockIndex,
           imageAnchor: galleryAnchor(variant.image_id),
@@ -345,6 +364,7 @@ export async function loadProductDetail(
           label: extra.label,
           formattedPriceDelta: formatMoney(priceDeltaCents, options.price.display),
           priceDeltaCents,
+          basePriceDeltaCents: extra.price_delta_cents,
         };
       }),
     },

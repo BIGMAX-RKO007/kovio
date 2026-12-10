@@ -52,7 +52,11 @@ export function withBaseCurrency(currencies: CurrencyRow[], base: string): Curre
   return [fallbackCurrency(code), ...currencies];
 }
 
-/** The shopper's cookie choice, validated against what the store actually offers. */
+/**
+ * Legacy cookie choice, validated against what the store actually offers.
+ * Retained for dormant/tested compatibility; storefront display now uses
+ * `currencyForLocale` and middleware clears the old cookie.
+ */
 export function resolveCurrency(
   currencies: CurrencyRow[],
   selected: string | null | undefined,
@@ -63,6 +67,36 @@ export function resolveCurrency(
   const baseCode = String(base ?? '').trim().toUpperCase();
   return (
     match ??
+    currencies.find((c) => c.code === baseCode) ??
+    currencies[0] ??
+    fallbackCurrency(baseCode)
+  );
+}
+
+/**
+ * Display currency by storefront locale (D6: cookie-free, so the shared HTML
+ * shell stays cacheable without per-cookie variants). Falls back to the base
+ * currency when the locale's currency is not offered (e.g. BRL row missing).
+ */
+export const LOCALE_DISPLAY_CURRENCIES: Record<string, string> = {
+  ja: 'JPY',
+  en: 'USD',
+  de: 'EUR',
+  fr: 'EUR',
+  it: 'EUR',
+  es: 'EUR',
+  'pt-BR': 'BRL',
+};
+
+export function currencyForLocale(
+  currencies: CurrencyRow[],
+  locale: string | null | undefined,
+  base: string,
+): CurrencyRow {
+  const wanted = locale ? LOCALE_DISPLAY_CURRENCIES[locale] : undefined;
+  const baseCode = String(base ?? '').trim().toUpperCase();
+  return (
+    (wanted ? currencies.find((c) => c.code === wanted) : undefined) ??
     currencies.find((c) => c.code === baseCode) ??
     currencies[0] ??
     fallbackCurrency(baseCode)

@@ -19,7 +19,7 @@
 | Inventory | products.stock 单字段 + checkout reservation | ★★☆☆☆ |
 | Promotion | 单一 promo code 字段 orders.discount_cents | ★☆☆☆☆ |
 | Settings | settings 全表运行时设置（店铺/支付/邮件/功能开关/运费·税务配置文档）+ 加密密钥保险库（`enc:*`） | ★★★★☆ |
-| Store / Currency | 店铺构建时单一结算币种（USD）+ P2 五币种展示切换（cookie） | ★★☆☆☆ |
+| Store / Currency | 店铺构建时单一结算币种（USD，恒定）+ locale 默认展示币种双价（approx + 结算价括号；2026-12-10，含 BRL 行 0045） | ★★☆☆☆ |
 
 ---
 

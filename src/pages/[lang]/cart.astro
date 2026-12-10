@@ -6,7 +6,9 @@ const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
 const t = createTranslator(locale);
 import { env } from 'cloudflare:workers';
 import Layout from '../../layouts/Layout.astro';
-import { formatPrice } from '../../config.ts';
+import { getConfig } from '../../config.ts';
+import { formatMoney } from '../../money.ts';
+import { dualPriceText } from '../../features/currency/price.ts';
 import { readCart, resolveCart } from '../../features/cart/cart.ts';
 import { shippingFor } from '../../features/shipping/effective.ts';
 import { shipmentWeightFor } from '../../features/shipping/lines.ts';
@@ -17,6 +19,15 @@ import { catalogPath } from '../../features/settings/home.ts';
 
 // Cart switched off in Settings → browse-only catalog, no cart page.
 if (!(Astro.locals.settings?.cartEnabled ?? true)) return Astro.redirect(localizedPath(locale, '/'), 302);
+
+// Dual pricing (D6): approximate local-currency figure first, exact
+// settlement amount in parentheses; single price when display == settlement.
+const dualCtx = {
+  base: getConfig().currency.toUpperCase(),
+  display: Astro.locals.displayCurrency?.code ?? getConfig().currency.toUpperCase(),
+  rate: Astro.locals.displayCurrency?.rate_to_base ?? 1,
+};
+const dual = (cents: number) => dualPriceText(cents, dualCtx, formatMoney, t('store.price.approx'));
 
 // Show only the methods that can actually take a payment right now — the
 // configured real rails plus the always-on demo, minus any the admin disabled.
@@ -104,7 +115,7 @@ const shopHref = localizedPath(locale, catalogPath(Astro.locals.settings?.homePa
                     </span>
                   )}
                   <span class="block text-xs tabular-nums text-muted">
-                    {formatPrice(l.unitPriceCents)} {t('store.cart.each')}
+                    {dual(l.unitPriceCents)} {t('store.cart.each')}
                   </span>
                   {l.availableStock <= 0 ? (
                     <span class="mt-1 block text-xs uppercase tracking-widest text-red-600">{t('store.product.out_of_stock')}
@@ -136,7 +147,7 @@ const shopHref = localizedPath(locale, catalogPath(Astro.locals.settings?.homePa
                   >{t('store.cart.update')}
                   </button>
                 </form>
-                <span class="w-20 text-right tabular-nums">{formatPrice(l.lineTotalCents)}</span>
+                <span class="w-20 text-right tabular-nums">{dual(l.lineTotalCents)}</span>
                 <form method="POST" action="/api/cart" class="flex items-center">
                   <input type="hidden" name="_action" value="remove" />
                   <input type="hidden" name="key" value={l.key} />
@@ -158,7 +169,7 @@ const shopHref = localizedPath(locale, catalogPath(Astro.locals.settings?.homePa
           <div class="w-full sm:max-w-sm">
             <div class="flex items-center justify-between">
               <span class="text-xs uppercase tracking-widest text-muted">{t('store.cart.subtotal')}</span>
-              <span class="text-lg tabular-nums">{formatPrice(subtotalCents)}</span>
+              <span class="text-lg tabular-nums">{dual(subtotalCents)}</span>
             </div>
             <p class="mt-2 text-xs text-faint">{t('store.cart.tax_note')}</p>
 

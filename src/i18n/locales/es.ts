@@ -199,6 +199,7 @@ const messages = {
   "store.cart.tax": "Impuesto",
   "store.cart.tax_included": "Impuesto incluido",
   "store.cart.tax_note": "Los precios pueden excluir aranceles e impuestos de importación.",
+  "store.price.approx": "Aprox.",
   "store.search.no_results": "Ningún producto coincide con «{query}». Prueba con otra palabra.",
 } as const;
 

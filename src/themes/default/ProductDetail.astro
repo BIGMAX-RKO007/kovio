@@ -69,6 +69,9 @@ const { model, purchase } = Astro.props;
       data-price-display
       data-base={model.priceCents}
       data-currency={model.currency}
+      data-base-currency={model.settlementCurrency}
+      data-base-settlement={model.basePriceCents}
+      data-approx-label={t('store.price.approx')}
     >
       {model.priceVaries && <span class="text-base text-faint">from </span>}
       {model.formattedPrice}
