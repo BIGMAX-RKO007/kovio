@@ -199,6 +199,7 @@ const messages = {
   "store.cart.tax": "Steuer",
   "store.cart.tax_included": "Steuer inbegriffen",
   "store.cart.tax_note": "Preise können Einfuhrabgaben und Steuern ausschließen.",
+  "store.price.approx": "Ca.",
   "store.checkout.postal_code": "Postleitzahl",
 } as const;
 

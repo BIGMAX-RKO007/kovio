@@ -15,6 +15,7 @@ const mf = new Miniflare({
 const db = await mf.getD1Database('DB');
 const migration = readFileSync(new URL('../../migrations/0043_api_keys.sql', import.meta.url), 'utf8');
 for (const statement of migration
+  .replace(/\r\n?/g, '\n')
   .split('\n')
   .map((line) => line.replace(/^\s*--.*$/, ''))
   .join('\n')

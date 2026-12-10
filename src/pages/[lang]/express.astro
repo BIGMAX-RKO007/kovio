@@ -7,7 +7,9 @@ const t = createTranslator(locale);
 export const prerender = false;
 import { env } from 'cloudflare:workers';
 import Layout from '../../layouts/Layout.astro';
-import { formatPrice } from '../../config.ts';
+import { getConfig } from '../../config.ts';
+import { formatMoney } from '../../money.ts';
+import { dualPriceText } from '../../features/currency/price.ts';
 import { getProductByPublicId } from '../../features/products/db.ts';
 import { listVariants, getExtrasByPublicIds } from '../../features/products/variants.ts';
 import { parsePublicId } from '../../features/ids/publicId.ts';
@@ -23,6 +25,15 @@ import ProductImage from '../../features/products/ProductImage.astro';
 // store's default). Two sources: t('store.product.buy_now') (a single product_id [+ variant/extras])
 // or the whole cart (no product_id → reads the cart cookie). Skips the full cart
 // page; the chosen method posts to /api/checkout, carrying the same source.
+// Dual pricing (D6): approximate local-currency figure first, exact
+// settlement amount in parentheses; single price when display == settlement.
+const dualCtx = {
+  base: getConfig().currency.toUpperCase(),
+  display: Astro.locals.displayCurrency?.code ?? getConfig().currency.toUpperCase(),
+  rate: Astro.locals.displayCurrency?.rate_to_base ?? 1,
+};
+const dual = (cents: number) => dualPriceText(cents, dualCtx, formatMoney, t('store.price.approx'));
+
 const isPost = Astro.request.method === 'POST';
 const form = isPost ? await Astro.request.formData() : null;
 const fld = (n: string) => (form?.get(n) ?? Astro.url.searchParams.get(n) ?? '').toString().trim();
@@ -164,7 +175,7 @@ const METHOD: Record<string, { label: string; hint: string }> = {
               <p class="truncate text-sm font-medium">{l.name}</p>
               <p class="text-xs text-muted">{t('store.cart.qty')} {l.qty}</p>
             </div>
-            <span class="tabular-nums">{formatPrice(l.unitPriceCents * l.qty)}</span>
+            <span class="tabular-nums">{dual(l.unitPriceCents * l.qty)}</span>
           </li>
         ))
       }
@@ -172,7 +183,7 @@ const METHOD: Record<string, { label: string; hint: string }> = {
 
     <div class="mt-4 flex items-center justify-between">
       <span class="text-xs uppercase tracking-widest text-muted">{t('store.cart.total')}</span>
-      <span class="text-lg tabular-nums">{formatPrice(totalCents)}</span>
+      <span class="text-lg tabular-nums">{dual(totalCents)}</span>
     </div>
 
     {/* One button per enabled method (first = the store's default → primary). Each

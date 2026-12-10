@@ -200,6 +200,7 @@ const messages = {
   "store.cart.tax": "税",
   "store.cart.tax_included": "税込",
   "store.cart.tax_note": "価格に輸入関税・税金が含まれない場合があります。",
+  "store.price.approx": "約",
 } as const;
 
 export default messages;

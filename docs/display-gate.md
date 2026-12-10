@@ -413,6 +413,15 @@ robots/sitemap/llms 内容断言、`/partials/cart-count` JSON、`/images/*` 多
 
 **回归结果：150/150 通过**（全矩阵 A–J 全绿），基线 `test/display/baseline/` 现为 **64 张 PNG、2.11MB**（A 组 63 + A8，由 runner 在 G3 截图后自动复制，解决了重跑丢失问题）；失败格 0，`test/display/failures.json` 已清空。§7.6 硬条件逐项复核：状态码 ✓、i18n 0 ✓、360 零溢出 ✓、五处金额一致 ✓（订单页明细补齐后）、JS 关结账 ✓、邮件双格式 ✓、基线入库 ✓；§7.5 焦点/对比度/44px 三项由「未覆盖」转实测通过。**D7 出口条件已满足，可进入 todolist §六真实业务测试。**
 
+### D6 后续：展示币种改为 locale 默认 + 双价（2026-12-10，分支 `feat/locale-display-currency`）
+
+- **决策**：展示币种不再由手动切换器/cookie 决定，改由页面 locale 默认：ja→JPY、en→USD、de/fr/it/es→EUR、pt-BR→BRL（migration `0045` 新增 BRL 行，种子汇率 1 USD ≈ 5.4 BRL，cron 继续刷新）；locale 对应币种未配置（如 BRL 行缺失）回落结算币种单显。结算币种恒为店铺币种（USD），结账/收款不变。
+- **middleware**：按 URL locale（无前缀时按请求解析的 locale）设置 `displayCurrency`；请求带历史 `currency` cookie 时下发清除，页面 HTML 不再有 per-cookie 变体，便于边缘缓存。
+- **双价面（仅这五处）**：商品卡片、PDP（含变体/附加项的客户端脚本同步）、购物车行与小计、结账金额行、订单明细行。格式「约 <展示币金额>（<结算币金额>）」，approx 前缀走新 key `store.price.approx`（七语言，源头 `i18n-messages.json` 回填后生成）；approx 允许 ±1 最小单位、不参与合计与税额计算，订单页标注以当前汇率为准、不加快照列。邮件/发票/后台/API 只显结算价，不变。
+- **保留 dormant**：页眉切换器 DOM 四主题全部删除；`currencies` 读取、`priceContextFor`、`resolveCurrency` 与汇率换算单测保留；`POST /api/currency` 端点仅兼容保留（OpenAPI 已同步注明无展示效果）。
+- **矩阵同步**：`docs/e2e-matrix.md` 的 A1 改为「结算币种五处一致 + approx 规则」，P01-C03 改为 locale 默认双价用例，J11 改为语言切换同步核对。
+- **验证**：`npm run verify` 全绿（102 文件/1055 单测 + 类型 0 errors + 构建 + D1 集成 + MCP）；`npm run display:shoot` **150/150**，基线 64 张 PNG / 2.23MB，失败格 0（`test/display/failures.json` 为空），360 零溢出/44px/对比度/焦点探针全过。抽查：ja PDP「約 ¥3,300 ($22.00)）、pt-BR「Aprox. R$118.80 ($22.00)」、购物车行与小计同式。
+
 ## 安全注记（§7.8）
 
 - [ ] 夹具脚本只允许本地 / 隔离 state 目录；检测到 `--remote` 或远程 D1 配置时直接拒绝执行

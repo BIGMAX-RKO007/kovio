@@ -174,6 +174,8 @@ export interface StorefrontVariant {
   label: string;
   formattedPrice: string;
   priceCents: number;
+  /** Settlement-currency minor units (dual-price script; display-only). */
+  basePriceCents: number;
   soldOut: boolean;
   /** The first in-stock variant, pre-selected so the form is submittable. */
   defaultSelected: boolean;
@@ -187,6 +189,8 @@ export interface StorefrontExtra {
   label: string;
   formattedPriceDelta: string;
   priceDeltaCents: number;
+  /** Settlement-currency minor units (dual-price script; display-only). */
+  basePriceDeltaCents: number;
 }
 
 /**
@@ -238,6 +242,10 @@ export interface ProductDetailModel {
   formattedPrice: string;
   /** Raw minor units for the live price script; display-only. */
   priceCents: number;
+  /** Settlement-currency minor units matching `priceCents` (dual pricing). */
+  basePriceCents: number;
+  /** Settlement currency code (dual pricing). */
+  settlementCurrency: string;
   currency: string;
   /** True when variants disagree on price, so the header reads "from …". */
   priceVaries: boolean;

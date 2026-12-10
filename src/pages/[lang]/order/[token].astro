@@ -6,7 +6,9 @@ const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
 const t = createTranslator(locale);
 import { env } from 'cloudflare:workers';
 import Layout from '../../../layouts/Layout.astro';
-import { formatPrice, getConfig } from '../../../config.ts';
+import { getConfig } from '../../../config.ts';
+import { formatMoney } from '../../../money.ts';
+import { dualPriceText } from '../../../features/currency/price.ts';
 import { getOrderByPublicId, listOrderItems } from '../../../features/orders/db.ts';
 import { orderNumber } from '../../../features/orders/number.ts';
 import { isLegacyPublicId, publicIdToken } from '../../../features/ids/publicId.ts';
@@ -50,6 +52,14 @@ const orderTaxInclusive = (order?.tax_inclusive ?? 0) === 1;
 const orderSubtotalCents = orderTaxInclusive ? Math.max(0, goodsCents - orderTaxCents) : goodsCents;
 const orderDiscountCents = order?.discount_cents ?? 0;
 const showShippingRow = (order?.shipping_cents ?? 0) > 0 || !!order?.shipping_label;
+// Dual pricing (D6): order amounts are settlement-currency snapshots; the
+// approx figure converts at the CURRENT rate and never feeds the totals.
+const dualCtx = {
+  base: getConfig().currency.toUpperCase(),
+  display: Astro.locals.displayCurrency?.code ?? getConfig().currency.toUpperCase(),
+  rate: Astro.locals.displayCurrency?.rate_to_base ?? 1,
+};
+const dual = (cents: number, _currency?: string) => dualPriceText(cents, dualCtx, formatMoney, t('store.price.approx'));
 
 // Customer reference: the ord_ token portion for new orders; legacy orders keep
 // showing their previously communicated calculated number.
@@ -96,7 +106,7 @@ const shopHref = localizedPath(locale, catalogPath(Astro.locals.settings?.homePa
                   <td class="px-4 py-2">{it.name}</td>
                   <td class="px-4 py-2">{it.quantity}</td>
                   <td class="px-4 py-2">
-                    {formatPrice(it.price_cents * it.quantity, order.currency)}
+                    {dual(it.price_cents * it.quantity, order.currency)}
                   </td>
                 </tr>
               ))}
@@ -108,24 +118,24 @@ const shopHref = localizedPath(locale, catalogPath(Astro.locals.settings?.homePa
           <dl class="mt-4 space-y-1 text-sm text-muted">
             <div class="flex justify-between">
               <dt>{t('store.cart.subtotal')}</dt>
-              <dd>{formatPrice(orderSubtotalCents, order.currency)}</dd>
+              <dd>{dual(orderSubtotalCents, order.currency)}</dd>
             </div>
             {showShippingRow && (
               <div class="flex justify-between">
                 <dt>{t('store.checkout.shipping')}{order.shipping_label ? ` · ${order.shipping_label}` : ''}</dt>
-                <dd>{order.shipping_cents > 0 ? formatPrice(order.shipping_cents, order.currency) : t('store.checkout.free')}</dd>
+                <dd>{order.shipping_cents > 0 ? dual(order.shipping_cents, order.currency) : t('store.checkout.free')}</dd>
               </div>
             )}
             {orderDiscountCents > 0 && (
               <div class="flex justify-between">
                 <dt>{t('store.cart.discount')}</dt>
-                <dd>−{formatPrice(orderDiscountCents, order.currency)}</dd>
+                <dd>−{dual(orderDiscountCents, order.currency)}</dd>
               </div>
             )}
             {orderTaxCents > 0 && (
               <div class="flex justify-between">
                 <dt>{orderTaxInclusive ? t('store.cart.tax_included') : t('store.cart.tax')}</dt>
-                <dd>{formatPrice(orderTaxCents, order.currency)}</dd>
+                <dd>{dual(orderTaxCents, order.currency)}</dd>
               </div>
             )}
           </dl>
@@ -133,7 +143,7 @@ const shopHref = localizedPath(locale, catalogPath(Astro.locals.settings?.homePa
 
         <p class="mt-4 text-lg font-semibold">
           {t('store.order.total_line', {
-            amount: formatPrice(order.amount_total_cents, order.currency),
+            amount: dual(order.amount_total_cents, order.currency),
           })}
         </p>
         {items.some((item) => item.file_key) && isAccessToken(token) && (
@@ -172,11 +182,11 @@ const shopHref = localizedPath(locale, catalogPath(Astro.locals.settings?.homePa
           <p class="mt-2 text-sm text-muted">
             {order.refunded_cents >= order.amount_total_cents
               ? t('store.order.refunded', {
-                  amount: formatPrice(order.refunded_cents, order.currency),
+                  amount: dual(order.refunded_cents, order.currency),
                 })
               : t('store.order.refunded_partial', {
-                  amount: formatPrice(order.refunded_cents, order.currency),
-                  remaining: formatPrice(
+                  amount: dual(order.refunded_cents, order.currency),
+                  remaining: dual(
                     order.amount_total_cents - order.refunded_cents,
                     order.currency,
                   ),

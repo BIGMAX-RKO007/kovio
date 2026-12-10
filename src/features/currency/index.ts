@@ -9,7 +9,7 @@ export * from './db';
 export * from './price';
 
 /**
- * Bind the store's base currency and the shopper's selected currency to the
+ * Bind the store's base currency and the locale-derived display currency to the
  * price helpers. The override lookup stays lazy so pages that need no prices
  * (cart, checkout, account) never pay for it.
  */

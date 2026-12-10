@@ -4,7 +4,6 @@ import StoreNav from '../../features/storefront/controls/StoreNav.astro';
 import StoreSearch from '../../features/storefront/controls/StoreSearch.astro';
 import StoreCartControl from '../../features/storefront/controls/StoreCartControl.astro';
 import StoreAccountControl from '../../features/storefront/controls/StoreAccountControl.astro';
-import StoreCurrencyControl from '../../features/storefront/controls/StoreCurrencyControl.astro';
 const t = Astro.props.t;
 
 /**
@@ -70,7 +69,7 @@ const link = 'text-xs font-semibold text-[color:var(--market-muted)] hover:text-
         class="hidden min-w-0 items-center gap-4 lg:flex"
         disclosureClass="relative order-last lg:hidden"
       />
-      {model.currency && <StoreCurrencyControl t={t} model={model.currency} class={link} />}
+      {/* Display currency is locale-derived (D6); no manual switcher. */}
       {model.account.enabled && <StoreAccountControl t={t} href={model.account.href} class={link} />}
       {
         model.cart.enabled && (

@@ -33,8 +33,8 @@ import { localizedPath, stripLocale } from './i18n/url';
 import {
   CURRENCIES_SQL,
   CURRENCY_COOKIE,
+  currencyForLocale,
   parseCurrencies,
-  resolveCurrency,
   withBaseCurrency,
   fallbackCurrency,
   type CurrencyRow,
@@ -81,7 +81,14 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
   // Runtime settings overlay (store name etc.) — only for HTML page requests, so
   // the storefront/admin can reflect wizard-set values without a redeploy. APIs and
   // static assets skip it (one indexed D1 read per page, not per asset/API call).
-  const path = stripLocale(context.url.pathname).path;
+  const { locale: urlLocale, path } = stripLocale(context.url.pathname);
+  const requestLocale = urlLocale ?? resolveLocale(context.request);
+  // Display currency is locale-derived (D6): any legacy currency cookie is
+  // cleared so returning shoppers cannot stay pinned to a stale manual choice
+  // (and the shared HTML shell has no per-cookie variants to cache around).
+  if (context.cookies.get(CURRENCY_COOKIE)?.value != null) {
+    context.cookies.delete(CURRENCY_COOKIE, { path: '/' });
+  }
   const isDocument =
     !path.startsWith('/api/') &&
     !path.startsWith('/_') &&
@@ -93,7 +100,7 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
     const wantsMenus = !path.startsWith('/admin');
     try {
       if (wantsMenus) {
-        // Third read rides the same batch: the header's currency picker and the
+        // Third read rides the same batch: locale-derived display currency and
         // price conversion both need the rows, and one round trip is already paid.
         const [settings, menus, currencies] = await env.DB.batch<Record<string, unknown>>([
           env.DB.prepare(STORE_SETTINGS_SQL),
@@ -112,9 +119,9 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
           parseCurrencies((currencies?.results ?? []) as Array<Partial<CurrencyRow>>),
           base,
         );
-        context.locals.displayCurrency = resolveCurrency(
+        context.locals.displayCurrency = currencyForLocale(
           context.locals.currencies,
-          context.cookies.get(CURRENCY_COOKIE)?.value,
+          requestLocale,
           base,
         );
       } else {
@@ -135,9 +142,9 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
       if (wantsMenus) {
         const base = getConfig().currency;
         context.locals.currencies = [fallbackCurrency(base)];
-        context.locals.displayCurrency = resolveCurrency(
+        context.locals.displayCurrency = currencyForLocale(
           context.locals.currencies,
-          context.cookies.get(CURRENCY_COOKIE)?.value,
+          requestLocale,
           base,
         );
       }

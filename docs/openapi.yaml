@@ -12,7 +12,7 @@ info:
     - 页面路由带语言前缀（`/{locale}/...`，7 种：ja/en/de/fr/it/es/pt-BR）；
       未带前缀且需要前缀的路径返回 302 到本地化路径（见 D1 前缀规则）。
     - API 路由不分语言。受保护页面未登录 303→登录；受保护 API 未登录 401。
-    - 结算币种为店铺币种；显示币种 cookie（`POST /api/currency`）只影响展示。
+    - 结算币种为店铺币种（恒定）；页面展示币种按 locale 默认（ja→JPY、en→USD、de/fr/it/es→EUR、pt-BR→BRL），非结算币种时以「约 <展示价>（<结算价>）」双价并显，approx 仅参考、不参与合计/税额。历史 `currency` cookie 被 middleware 忽略并清除；`POST /api/currency` 仅兼容保留，不再影响展示。
   contact:
     name: Kovio
   license:
@@ -1077,7 +1077,7 @@ paths:
     post:
       operationId: postCurrency
       tags: [Cart]
-      summary: 记忆显示币种（仅展示 cookie；结账仍用店铺币种）
+      summary: 记忆显示币种（已停用：展示币种改由 locale 默认决定，本端点仅兼容保留并回跳）
       requestBody:
         content:
           application/x-www-form-urlencoded:

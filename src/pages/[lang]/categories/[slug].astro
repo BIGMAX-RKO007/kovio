@@ -76,9 +76,10 @@ const products = await productsInCategory(env.DB, category.id, PAGE_SIZE, offset
 addCacheTags(Astro.response.headers, productCacheTags(products.map((product) => product.public_id)));
 const config = getConfig();
 const displayCurrency = Astro.locals.displayCurrency ?? fallbackCurrency(config.currency);
+const priceCtx = priceContextFor(env.DB, config.currency, displayCurrency);
 const priced = await withDisplayPrices(
   products,
-  priceContextFor(env.DB, config.currency, displayCurrency),
+  priceCtx,
 );
 // Presentation models are built here, where the store's image settings are
 // known; only the first card is the LCP image.
@@ -87,6 +88,8 @@ const cards = priced.map((product, i) =>
     locale,
     baseUrl: config.images.baseUrl,
     currency: displayCurrency.code,
+    priceCtx,
+    approxLabel: t('store.price.approx'),
     delivery: Astro.locals.settings?.imageDelivery,
     sizes: '(min-width: 1024px) 352px, calc(50vw - 36px)',
     priority: i === 0,

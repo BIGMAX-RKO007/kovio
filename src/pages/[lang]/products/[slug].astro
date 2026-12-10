@@ -59,6 +59,12 @@ if (loaded.backfillRelated) {
       const base = Number(out.dataset.base || '0');
       const fmt = new Intl.NumberFormat('en-US', { style: 'currency', currency });
       const divisor = 10 ** (fmt.resolvedOptions().maximumFractionDigits ?? 2);
+      // Dual pricing (D6): keep the settlement figure visible in parentheses.
+      const settlementCurrency = (out.dataset.baseCurrency || currency).toUpperCase();
+      const settlementBase = Number(out.dataset.baseSettlement || base);
+      const baseFmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: settlementCurrency });
+      const baseDivisor = 10 ** (baseFmt.resolvedOptions().maximumFractionDigits ?? 2);
+      const approxLabel = out.dataset.approxLabel || '';
 
       // Scroll the gallery carousel to the variant's linked image (if any). The
       // track is position:relative, so each image's offsetLeft is measured from the
@@ -75,10 +81,16 @@ if (loaded.backfillRelated) {
       const update = (scroll) => {
         const v = form.querySelector('input[name="variant_id"]:checked');
         let cents = v ? Number(v.getAttribute('data-price')) : base;
+        const selectedBasePrice = v?.getAttribute('data-base-price');
+        let baseCents = selectedBasePrice == null ? settlementBase : Number(selectedBasePrice) || 0;
         for (const e of form.querySelectorAll('input[name="extra"]:checked')) {
           cents += Number(e.getAttribute('data-price')) || 0;
+          baseCents += Number(e.getAttribute('data-base-price')) || 0;
         }
-        out.textContent = fmt.format(cents / divisor);
+        out.textContent =
+          settlementCurrency !== currency
+            ? `${approxLabel} ${fmt.format(cents / divisor)} (${baseFmt.format(baseCents / baseDivisor)})`
+            : fmt.format(cents / divisor);
         if (scroll && v) showImage(v.getAttribute('data-image-id') || '');
       };
       // Sync price + carousel to the default-selected variant on load, and on every

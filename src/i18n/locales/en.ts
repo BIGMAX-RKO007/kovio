@@ -200,6 +200,7 @@ const messages = {
   "store.cart.tax": "Tax",
   "store.cart.tax_included": "Tax included",
   "store.cart.tax_note": "Prices may exclude import duties and taxes.",
+  "store.price.approx": "Approx.",
 } as const;
 
 export default messages;

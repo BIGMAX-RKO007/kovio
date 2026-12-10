@@ -193,6 +193,7 @@ describe('the store-owned catalog', () => {
       imageBaseUrl: '',
       delivery: undefined,
       price: { base: 'USD', display: 'USD', rate: 1 },
+      approxLabel: 'Approx.',
       eyebrow: 'Shop',
       heading: 'All products',
     });
