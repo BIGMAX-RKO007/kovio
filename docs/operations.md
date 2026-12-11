@@ -21,13 +21,22 @@
 
 可选 binding（代码缺失即降级）：`IMAGES`（图片变换）、`AI`/`VECTORIZE`（语义搜索）、`EMAIL`（Cloudflare 发信）。未启用时 Admin 设置页对应项不可开启，会给出部署提示。
 
+**管理员找回（无自助路径）**：单账号单密码，没有注册/找回表单，登录文案错误也不区分密码错与用户不存在（单密码体系本无用户维度）。确认锁死后的处置顺序：①先核对 `AUTH_SECRET`/`SECRETS_KEK` 是否在位（`wrangler secret list` 只看名字），排除配置误判；②仍锁死才考虑删除 D1 `settings` 的 `admin_password_hash` 行——删除后 `/admin/setup` 引导重开、按新密码重设（操作前先只读确认该行存在，操作需 D1 写权限，属灾难级恢复）；③轮换 `AUTH_SECRET` 只会让旧会话全失效，并不能重置密码，不要混用。
+
 ## 2 配置项
 
 配置分两层，改动路径完全不同：
 
 ### 2.1 运行时配置（D1 `settings` 表，Admin 面板即时生效）
 
-改完不需要发版，但**没有 diff、没有自动审计**：改高风险项（支付轨开关、税率、免邮门槛、密钥）前先只读回读现值、改后复核，变更记入更新日志（沿用 E2E 窗口期的纪律）。运费/税率两份 JSON 文档自带 `revision` 计数。
+改完不需要发版，但**没有 diff、没有自动审计**：改高风险项（支付轨开关、税率、免邮门槛、密钥）前先只读回读现值、改后复核，变更记入更新日志（沿用 E2E 窗口期的纪律）。运费/税率两份 JSON 文档自带 `revision` 计数。回读模板（远程只读，不回显值本身）：
+
+```sh
+npx wrangler d1 execute kovio-db --remote --command "SELECT key, length(value) AS len FROM settings ORDER BY key"
+npx wrangler d1 execute kovio-db --remote --command "SELECT key, json_extract(value,'$.revision') AS revision FROM settings WHERE key IN ('shipping_config','tax_config')"
+```
+
+第二条看覆盖代次（revision 只增，借此判断谁覆盖了谁）；不要把 `enc:*` 行的 `value` 原文回显到任何记录里。
 
 关键项：
 
@@ -54,7 +63,7 @@
 
 部署前置核对：`wrangler secret list` 确认 `AUTH_SECRET`、`SECRETS_KEK` 在位（只看名字）。
 
-**缺 KEK 的降级表现**（S4 F-03 实测）：设置页显示保险库不可用横幅；保存任何密钥都被静默忽略（不落库、也不报错——这是当前实现口径，见 `settings.astro` 的 `applySecrets` catch）；商店以 demo 轨可运行、真实支付轨不可用。
+**缺 KEK 的降级表现**（S4 F-03 实测）：设置页显示保险库不可用横幅；UI 本身在无 KEK 时会门控密钥输入（代码注释原话 "the UI gates key inputs on the KEK"），所以正常路径下用户根本填不进去；静默 catch（保存不落库、也不报错，见 `settings.astro` 的 `applySecrets`）只是直调 POST 时的第二层防御，不是主要体验路径。商店以 demo 轨可运行、真实支付轨不可用。
 
 > 本地排障坑：`wrangler dev` 会自动加载 `dist/server/.dev.vars`，要模拟"无 KEK"必须显式注入空值覆盖（`--var SECRETS_KEK:`），仅省略 `--var` 不等于无 KEK（S4 踩过）。
 
@@ -78,7 +87,7 @@
 顺序不可交换（`scripts/deploy-plan.mjs` 把顺序钉死在单测里，改顺序先改测试）：
 
 1. **改动与自测**：分支上改动 → `npm run verify`（完整链见下）。UI 改动另跑 `npm run display:shoot` 确认基线；文案改动跑 `node scripts/i18n-check.mjs` 確保 0 issues；改文案先改 `i18n-messages.json` 源头再生成 locale 文件（只改 `.ts` 会在下次生成时被删）。
-2. **开 PR → CI**：verify.yml 对 PR 与 push main 都跑（单测+类型+主题契约+构建+D1 集成+三条本地套件+国家数据+MCP，四主题矩阵）。全绿才可合并；合并用 merge commit，部署的必须是 CI 过的那个 commit（在干净工作区从 main 部署，并把 SHA ↔ Version ID 记进 §9 发布台账/UPDATE.md）。
+2. **开 PR → CI**：verify.yml 对 PR 与 push main 都跑（单测+类型+主题契约+构建+D1 集成+三条本地套件+国家数据+MCP；主 job 验当前主题 kovio 全套，矩阵 job 只轻量覆盖 default/market/studio 三个主题的构建校验）。全绿才可合并；合并用 merge commit，部署的必须是 CI 过的那个 commit（在干净工作区从 main 部署，并把 SHA ↔ Version ID 记进 §9 发布台账/UPDATE.md）。
 3. **先迁移与配置**（有 schema/secret/binding 变更时）：先应用远程迁移（见 §6），核对 secret 名单与 binding diff 已就位，再发代码。顺序反了新代码会读到旧结构。
 4. **部署**：`npm run deploy` = 构建（或 `--skip-build` 跳过）→ 主题戳校验 → 缓存配置校验 → `migrations apply --remote` → `wrangler deploy` →（跨版本缓存时）purge → **smoke 步**。全量 verify 本地约 2–3 分钟、CI 约 4 分钟（新增三条本地套件后约 +1.5 分钟；载具依赖 curl 子进程，CI 镜像自带）。
 5. **冒烟与观察**（§4）：部署脚本自动跑 smoke（见 §4），其后人工观察窗 15–30 分钟看错误率与 webhook 投递。
@@ -95,8 +104,8 @@
 |---|---|---|
 | `/`、`/en`（实际跑 `/ja`、`/en`） | 200 | 首页主干 |
 | `/ja/products`、`/ja/cart`、`/ja/search?q=test` | 200 | 列表/购物车(空态)/搜索 |
-| `/ja/checkout` | 303 | 空车重定向购物车（正常，非故障） |
-| `/ja/account` | 303 | accounts 已启用时的未登录跳转到登录页 |
+| `/ja/checkout` | 303（容错接受 200） | 空车重定向购物车（正常，非故障）；脚本实现接受 [200, 303] 两种健康态，不要按 303 字面去硬改脚本 |
+| `/ja/account` | 303（容错接受 200） | accounts 已启用时的未登录跳转到登录页；该路由关时同样接受 200 |
 | `/admin/login` | 200 | 后台入口活着 |
 | `/api/products` | 200 | 公开 API |
 | `/robots.txt`、`/sitemap.xml` | 200 | SEO 文件（sitemap 全量带 locale 前缀） |
@@ -104,7 +113,7 @@
 
 另加一条文本断言：响应体不得含堆栈形态（`at Object.` / `TypeError:`）。
 
-失败时处理顺序：先看哪一类挂了——5xx（看 `wrangler tail` 当班日志）→ 404 类（路由/部署版本不对版再查）→ 3xx 异常（会话/配置误改）。冒烟步本身 warn-only，不影响部署退出码，但任何 FAIL 都要当次处理，不得带病收尾（历史教训：Admin 保存 500 曾靠冒烟外的真实操作才暴露）。
+失败分级处理：**5xx 或非预期 404**（期望 200/303 却 404）→ 停手排查（先看 `wrangler tail` 当班日志），倾向按 §5 回滚准备；**3xx 异常或 marker 缺失** → 先核对配置与部署版本是否对版（多为设置误改或缓存未刷新），不急于回滚。冒烟步本身 warn-only，不影响部署退出码，但两类失败都要当次定位，不得带病收尾（历史教训：Admin 保存 500 曾靠冒烟外的真实操作才暴露）。
 
 观察窗（冒烟之后 15–30 分钟）：`wrangler tail` 看错误率与未捕获异常；Stripe Dashboard 看 webhook 投递失败/重试；支付链路改动尤其要看 webhook 到达与订单状态推进是否延迟异常。
 
@@ -145,10 +154,14 @@ Cron 每 5 分钟跑三个 sweep（`src/worker.ts`，各自独立 try/catch，�
 
 人工巡检节奏：
 
-- **每日**：Admin Dashboard 与订单列表对数；`order_notifications` 中 `state='pending'` 且 attempts 多轮失败的行（阈值告警自定）处理或放行至 dead；refund 对账三数一致性（`orders.provider/external_refunded_cents` 与 `refunds` 账本求和，只读 SQL 核对模板在 E2E 记录里）。
+- **每日**：Admin Dashboard 与订单列表对数；`order_notifications` 中 attempts ≥ 5 或创建超 24h 仍非 sent 的行即人工介入（先看 `last_error` 对因再处置）；refund 对账三数一致性（`orders.provider/external_refunded_cents` 与 `refunds` 账本求和，只读 SQL 核对模板在 E2E 记录里）。
 - **每周**：`currency` 表 `updated_at` 是否在刷新（6h 门槛）；低库存清单处理；测试会话/订单清理节奏（保留样本单 `ord_fkyk8v8jap`（已退款全链路）、`ord_a6e46zz8ym`（数字单+Stripe Tax）各一即可，其余可留可删——删订单行会断通知/账本引用，默认不删，只下架测试商品）。
 - **每月/上线前**：密钥轮换窗口（§2.3 后果列）、依赖审计（`npm audit` 只报告不阻断，lockfile 变更在 PR 里审）、`wrangler versions list` 与 UPDATE.md 台账对齐、D1 Time Travel bookmark 保留期确认。
 
 ## 9 发布台账
 
-每次部署在 UPDATE.md 追加一条（日期 → 原因 → 内容 → 结果，带 Version ID 与 commit SHA）。回滚时以该台账定位上一可用版本。
+每次部署在 UPDATE.md 追加一条（日期 → 原因 → 内容 → 结果，带 Version ID 与 commit SHA）。回滚时以该台账定位上一可用版本。下表是同一份台账的检索视图（与 UPDATE.md 同步记录，条目细节以 UPDATE.md 为准）：
+
+| 日期 | 原因 | SHA | Version ID | 回滚目标 | 冒烟结果 |
+|---|---|---|---|---|---|
+| 2026-12-11 | 批次 5 设置页 360px 溢出二次修复 | `9e3bb86` | `f75daaad` | `460495f9`（PR #33） | smoke 12/12（另见 UPDATE.md #39） |
