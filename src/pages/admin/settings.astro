@@ -634,11 +634,11 @@ const sections = [
       <input type="hidden" name="_action" value="save_home" />
       <p class="mb-3 text-xs uppercase tracking-widest text-gray-400">Home page</p>
       <div class="flex flex-wrap items-end gap-3">
-        <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">
+        <label class="flex min-w-0 flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">
           <span class="sr-only">What / shows</span>
           <select
             name="home_page"
-            class="w-80 max-w-full rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
+            class="w-full max-w-80 rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
           >
             <option value="" selected={homeChoice === ''}>Product list (default)</option>
             {
