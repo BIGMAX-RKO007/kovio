@@ -90,7 +90,11 @@ const saved = Astro.url.searchParams.get('saved');
                 <td class="px-4 py-3 text-gray-500">{key.revoked_at ? 'Revoked' : 'Active'}</td>
                 <td class="px-4 py-3 text-right">
                   {!key.revoked_at && (
-                    <form method="POST" action="/api/admin/api-keys">
+                    <form
+                      method="POST"
+                      action="/api/admin/api-keys"
+                      onsubmit={`return confirm('Revoke the API key "${key.name.replace(/'/g, "\\'")}"? Requests signed with it stop working immediately.')`}
+                    >
                       <input type="hidden" name="_action" value="revoke" />
                       <input type="hidden" name="id" value={key.id} />
                       <button type="submit" class="text-xs font-medium uppercase tracking-wider text-red-700 hover:text-red-900">
