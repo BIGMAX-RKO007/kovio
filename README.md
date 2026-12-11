@@ -721,6 +721,8 @@ Complete payment with the Stripe **test** card `4242 4242 4242 4242` (any future
 | [`AGENTS.md`](AGENTS.md) | Architecture map, invariants, recipes, gotchas — read before editing |
 | [`docs/openapi.yaml`](docs/openapi.yaml) | OpenAPI 3.1 contract (single source; lint with `npx @redocly/cli lint`) |
 | [`docs/display-gate.md`](docs/display-gate.md) | Display-layer acceptance gate D0–D7 (routes, matrix, fixtures, baselines, exit criteria) |
+| [`docs/testing.md`](docs/testing.md) | Test entry point — current phase, command cheat-sheet, roles, evidence locations |
+| [`docs/test-plan.md`](docs/test-plan.md) | Backend/key-path test plan — five scripts (S1–S5), batches, assertions, release checklist |
 | [`todolist.md`](todolist.md) | Roadmap P0–P10, operations checklist §6 (keys → email/tax acceptance), display gate §7 |
 | [`UPDATE.md`](UPDATE.md) | Chronological changelog (every deployment recorded) |
 | `P6plan.md` / `P7plan.md` | Implementation plans + decision records for notifications/refunds and the tax module |
