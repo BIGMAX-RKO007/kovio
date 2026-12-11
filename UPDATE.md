@@ -5,6 +5,23 @@
 
 ---
 
+## 2026-12-11 · 第 39 次更新（后台批次 5 人工放行 + 两处修复部署）
+
+### 原因
+前台 E2E（P01–P14）与后台脚本批次（S1–S4：路由×认证 79 条、写操作 37 条、故障注入 17 条、金额不变量 208 条）收口后，剩余发版前人工放行 10 项（test-plan.md §六）需要在真实部署上过一遍；其中 #3 撤销确认与 #6 360px 溢出两项实测 FAIL，进入修复闭环。
+
+### 内容
+- 批次 5（本地夹具同构建执行，#3/#8 按约定仅本地）：#1 七区保存无 500、#2 密钥掩码、#4 Dashboard 计数与 D1 一致（ORDERS 6 / PRODUCTS 9 / CUSTOMERS 1）、#5 组合单明细自洽（小计 − 折扣 + 运费 = 合计、含税反推）、#7 关 JS 保存、#8 坏 tax 配置横幅、#9 管理 404、#10 错误密码文案不区分——8 PASS
+- P5-1：API key 撤销补确认（PR #33，`api-keys.astro` 内联 `confirm()` 与商品删除/provider 退款同一模式，文案带 key 名与即时生效说明）；`record_refund` 不动钱无确认是既有设计，关 JS 时 confirm 不出现但表单照常提交亦为既有模式
+- P5-2：settings 页 360px 文档溢出 1px 两步修复——先给 home-page select 补 `max-w-full`（PR #33），复验发现真凶是 announcement label 的 flex min-content，再补 label `min-w-0` + select `w-full max-w-80`（PR #35），桌面端 320px 观感不变
+- 复验：test:admin-routes 79/79、smoke:status 12/12（生产只读）、撤销 dialog 出现且取消后 key 仍 Active、settings 360px scrollWidth == clientWidth
+
+### 结果
+- 批次 5 十项全过（#3/#6 修复后复验通过）；两个部署版本：PR #33 → Version `460495f9`，PR #35 → Version `f75daaad`
+- 后续：把 test:admin-routes / test:admin-actions / test:faults / smoke:status 接进 `npm run verify` 与发版流程
+
+---
+
 ## 2026-12-10 · 第 38 次更新（E2E 页面测试全量收口）
 
 ### 原因
