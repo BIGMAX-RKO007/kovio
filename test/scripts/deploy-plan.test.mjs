@@ -39,10 +39,11 @@ describe('deployPlan ordering', () => {
     expect(deployPlan({ skipBuild: true })).not.toContain('build');
   });
 
-  it('migrates before deploying, and purges last', () => {
+  it('migrates before deploying, purges after deploy, and smokes last', () => {
     const plan = deployPlan({});
     expect(plan.indexOf('migrate')).toBeLessThan(plan.indexOf('deploy'));
-    expect(plan.at(-1)).toBe('purge-if-cross-version');
+    expect(plan.indexOf('deploy')).toBeLessThan(plan.indexOf('purge-if-cross-version'));
+    expect(plan.at(-1)).toBe('smoke');
   });
 });
 
@@ -92,6 +93,7 @@ describe('executeDeployPlan side effects', () => {
     migrate: vi.fn(),
     deploy: vi.fn(),
     purge: vi.fn(),
+    smoke: vi.fn(),
     ...overrides,
   });
 
@@ -126,9 +128,10 @@ describe('executeDeployPlan side effects', () => {
       migrate: named('migrate'),
       deploy: named('deploy'),
       purge: named('purge'),
+      smoke: named('smoke'),
     });
     await executeDeployPlan({}, ops);
-    expect(order).toEqual(['build', 'validate', 'cache-config', 'migrate', 'deploy']);
+    expect(order).toEqual(['build', 'validate', 'cache-config', 'migrate', 'deploy', 'smoke']);
   });
 
   it('a preflight invokes no remote mutation even with a valid stamp', async () => {
@@ -148,9 +151,10 @@ describe('executeDeployPlan side effects', () => {
       loadCacheConfig: () => ({ crossVersion: true, origin: 'https://x', secret: 's' }),
       deploy: named('deploy'),
       purge: named('purge'),
+      smoke: named('smoke'),
     });
     await executeDeployPlan({ skipBuild: true }, crossVersion);
-    expect(order).toEqual(['deploy', 'purge']);
+    expect(order).toEqual(['deploy', 'purge', 'smoke']);
 
     const plain = spies();
     await executeDeployPlan({ skipBuild: true }, plain);
