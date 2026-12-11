@@ -223,5 +223,6 @@ stdout 末 20 行：（粘贴）
 - **批次 4 已验收**：S4 17/17 PASS（`npm run test:faults`），助手已独立复跑确认；W-06 断言已收紧并复跑 37/37。
 - **五个批次全部完成**：S1 79/79、S5 12/12、S3 随 `npm test` 1263/1263、S2 37/37、S4 17/17、人工放行 10/10。
 - 部署版本 `f75daaad`（PR #33/#35），文档 PR #36 在其上；`UPDATE.md` 第 39 条已记录。
-- **剩余收尾**：把 `test:admin-routes`、`test:admin-actions`、`test:faults` 接进 `npm run verify`（本地夹具，CI 可跑，verify 已自带 build）；`smoke:status` **只进发版后冒烟、不进 verify**——CI 里打生产 URL 有外部依赖与噪声。
+- **接线已完成（PR #38，main `81604ba`）**：`npm run verify` 在 `test:integration` 之后依次跑 `test:admin-routes`、`test:admin-actions`、`test:faults`（本地完整跑绿，CI verify 3m59s）；`deploy.mjs` 计划末尾新增 `smoke` 步（`deploy → purge → smoke`，warn-only），base 取 `SMOKE_BASE_URL` 或 `CANONICAL_ORIGIN`，两者皆无则打印跳过，失败只告警不改部署退出码，plan 测试已钉住新顺序。
+- 下次部署想启用冒烟：带 `SMOKE_BASE_URL=https://kovioshop.fanxiao.workers.dev`。
 - `docs/admin-test-matrix.md` 保留为覆盖清单，不再作为执行计划使用。
