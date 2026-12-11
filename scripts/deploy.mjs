@@ -151,6 +151,25 @@ const ops = {
   migrate: () => run('npx', ['wrangler', 'd1', 'migrations', 'apply', 'DB', '--remote']),
   deploy: () => run('npx', ['wrangler', 'deploy']),
   purge: (cacheConfig) => purgeAfterDeploy(cacheConfig.origin, cacheConfig.secret),
+  // Post-deploy smoke (S5): read-only status checks against the live origin.
+  // Warn-only by design — the deploy already succeeded; a smoke failure is a
+  // signal to inspect, not a reason to report the deploy as failed.
+  smoke: (cacheConfig) => {
+    const base = process.env.SMOKE_BASE_URL || cacheConfig?.origin || null;
+    if (!base) {
+      console.log('Post-deploy smoke skipped: set SMOKE_BASE_URL (or CANONICAL_ORIGIN) to enable.');
+      return;
+    }
+    console.log(`Post-deploy smoke against ${base} (failures are warnings; the deploy itself succeeded)`);
+    const result = spawnSync(process.execPath, ['scripts/smoke.mjs', '--status', '--base', base], {
+      cwd: root,
+      env: process.env,
+      stdio: 'inherit',
+    });
+    if (result.status !== 0) {
+      console.error('⚠ Post-deploy smoke reported failures — inspect the URLs above.');
+    }
+  },
 };
 
 try {

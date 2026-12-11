@@ -17,7 +17,7 @@ export function deployPlan({ skipBuild = false, preflightOnly = false } = {}) {
   // The two gates run before ANY remote mutation, in every variant.
   steps.push('validate-stamp', 'cache-config');
   if (preflightOnly) return steps;
-  steps.push('migrate', 'deploy', 'purge-if-cross-version');
+  steps.push('migrate', 'deploy', 'purge-if-cross-version', 'smoke');
   return steps;
 }
 
@@ -71,6 +71,7 @@ export function validateStamp({ raw, expectedTheme, skipBuild = false }) {
  *   migrate()            REMOTE mutation: apply D1 migrations
  *   deploy()             REMOTE mutation: ship the Worker
  *   purge(cacheConfig)   post-deploy cache purge
+ *   smoke(cacheConfig)   post-deploy status smoke (warn-only; never throws)
  * }
  *
  * Throws (rather than exiting) on a failed gate; the caller decides how to
@@ -90,6 +91,10 @@ export async function executeDeployPlan({ skipBuild = false, preflightOnly = fal
     'purge-if-cross-version': async () => {
       if (cacheConfig?.crossVersion) await ops.purge(cacheConfig);
     },
+    // Runs after the new version is already live; ops.smoke reports failures
+    // as warnings instead of throwing, so a smoke failure can never turn a
+    // successful deploy into a reported failure. Skipped entirely on preflight.
+    smoke: async () => { await ops.smoke?.(cacheConfig); },
   };
   for (const step of deployPlan({ skipBuild, preflightOnly })) {
     await handlers[step]();
