@@ -25,6 +25,61 @@ const base = valueOf('--base', process.env.KOVIO_SMOKE_BASE ?? 'https://shop.fan
 );
 const dbTarget = valueOf('--db', 'remote');
 
+// --status: post-deploy liveness gate (S5 of docs/test-plan.md). No D1 reads,
+// GET only, so it is safe against production and finishes in seconds.
+if (argv.includes('--status')) {
+  const checks = [
+    { path: '/ja', expect: [200], marker: '<html' },
+    { path: '/en', expect: [200], marker: '<html' },
+    { path: '/ja/products', expect: [200], marker: '<html' },
+    { path: '/ja/cart', expect: [200], marker: '<html' },
+    // An empty cart may bounce to the catalog, so a redirect is healthy here.
+    { path: '/ja/checkout', expect: [200, 303], marker: null },
+    { path: '/ja/search?q=test', expect: [200], marker: '<html' },
+    // Accounts can be switched off in Settings → either outcome is correct.
+    { path: '/ja/account', expect: [200, 303], marker: null },
+    // No admin password yet → the setup wizard (303); otherwise the form (200).
+    { path: '/admin/login', expect: [200, 303], marker: null },
+    { path: '/api/products', expect: [200], marker: 'products' },
+    { path: '/robots.txt', expect: [200], marker: 'sitemap' },
+    { path: '/sitemap.xml', expect: [200], marker: '<urlset' },
+    { path: '/ja/does-not-exist', expect: [404], marker: null },
+  ];
+  const STACK = /(TypeError:|ReferenceError:|at Object\.|Internal Server Error)/;
+  const started = Date.now();
+  let bad = 0;
+  for (const check of checks) {
+    let line;
+    try {
+      const response = await fetch(base + check.path, {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(8_000),
+      });
+      const body = await response.text();
+      const statusOk = check.expect.includes(response.status);
+      const markerOk = !check.marker || body.toLowerCase().includes(check.marker.toLowerCase());
+      const clean = !STACK.test(body);
+      const ok = statusOk && markerOk && clean;
+      if (!ok) bad += 1;
+      line = `${ok ? 'PASS' : 'FAIL'} ${String(response.status).padEnd(3)} ${check.path}`;
+      if (!statusOk) line += ` — expected ${check.expect.join('/')}`;
+      else if (!markerOk) line += ` — body missing "${check.marker}"`;
+      else if (!clean) line += ' — body contains an error trace';
+    } catch (error) {
+      bad += 1;
+      line = `FAIL --- ${check.path} — ${error.message}`;
+    }
+    console.log(line);
+  }
+  const seconds = ((Date.now() - started) / 1000).toFixed(1);
+  if (bad > 0) {
+    console.error(`\n✖ ${bad} of ${checks.length} status checks failed (${seconds}s)`);
+    process.exit(1);
+  }
+  console.log(`\n✔ ${checks.length} URLs healthy (${seconds}s)`);
+  process.exit(0);
+}
+
 function d1Rows(sql) {
   const flag = dbTarget === 'local' ? '--local' : '--remote';
   const result = spawnSync(`npx wrangler d1 execute DB ${flag} --command "${sql}" --json`, {
