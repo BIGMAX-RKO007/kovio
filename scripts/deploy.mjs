@@ -155,7 +155,15 @@ const ops = {
   // Warn-only by design — the deploy already succeeded; a smoke failure is a
   // signal to inspect, not a reason to report the deploy as failed.
   smoke: (cacheConfig) => {
-    const base = process.env.SMOKE_BASE_URL || cacheConfig?.origin || null;
+    // Base resolution: explicit env override, then the cross-version cache
+    // origin, then CANONICAL_ORIGIN from the built config (deploy-plan's
+    // cacheConfig only carries an origin in cross-version mode).
+    let configuredOrigin = null;
+    try {
+      const cfg = JSON.parse(readFileSync(generatedConfigPath, 'utf8'));
+      if (typeof cfg.vars?.CANONICAL_ORIGIN === 'string') configuredOrigin = cfg.vars.CANONICAL_ORIGIN;
+    } catch { /* fall through to the skip notice below */ }
+    const base = process.env.SMOKE_BASE_URL || cacheConfig?.origin || configuredOrigin;
     if (!base) {
       console.log('Post-deploy smoke skipped: set SMOKE_BASE_URL (or CANONICAL_ORIGIN) to enable.');
       return;
