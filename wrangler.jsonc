@@ -26,6 +26,10 @@
 	// retried nothing and kept sold-out-looking stock locked. Five minutes is well
 	// inside the reservation TTL and costs one invocation. Handler: src/worker.ts.
 	"triggers": { "crons": ["*/5 * * * *"] },
+	// Single business origin (go-live D1): canonical/hreflang/sitemap/API URLs
+	// lock to this host regardless of entry hostname. Must stay an exact
+	// HTTPS origin (no path) — publicOrigin throws fail-closed otherwise.
+	"vars": { "CANONICAL_ORIGIN": "https://shop.fanxiao.link" },
 	"observability": {
 		"enabled": true,
 		// Span-level attribution (D1 calls, subrequests, waitUntil work). Full
