@@ -44,17 +44,13 @@ npx wrangler d1 execute DB --local --file ./test/fixtures/storefront-states.sql 
 
 # Gallery rows point at object keys. Without matching objects the page renders
 # with broken images, which makes the gallery unusable for exactly the visual
-# review this seed exists to enable.
+# review this seed exists to enable. Images live in the STORAGE KV namespace
+# under the `img/` prefix (features/storage/kv.ts), so the stored key is
+# `img/<image_key>`.
 echo "Seeding gallery objects…"
-bucket="$(node -e '
-  const config = require("node:fs").readFileSync("wrangler.jsonc", "utf8");
-  const match = config.match(/"binding"\s*:\s*"BUCKET"[\s\S]*?"bucket_name"\s*:\s*"([^"]+)"/);
-  if (!match) throw new Error("BUCKET binding is missing a bucket_name");
-  process.stdout.write(match[1]);
-')"
 for key in media/tee-front.jpg media/tee-back.jpg; do
-  npx wrangler r2 object put "$bucket/$key" --local \
-    --file public/placeholder.png --content-type image/png >/dev/null
+  npx wrangler kv key put "img/$key" --binding STORAGE --local \
+    --path public/placeholder.png --metadata '{"contentType":"image/png"}' >/dev/null
 done
 
 echo "Applying scenario: $scenario"
