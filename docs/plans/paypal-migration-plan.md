@@ -175,7 +175,7 @@
 - `checkoutIntent.ts`：PayPal 走 `fixedTax` + `selectedTax`，`automaticTax` 恒为 `false`（适配器不读该字段；`selectedTax` 本身已含 destinations 判定后的税额快照）。数字商品（无地址）税 0。
 - **数字单零税是本决策的明示代价，须单独确认**：现行 Stripe 自动计税会对数字单按账单国收税（如 JP 10%），固定税路线下数字单恒为 0。若主体对该类销售负有消费税代收义务，要么给数字结账加账单国采集走固定税率，要么在 §12 第 6 点明确接受零税（例如免税小规模主体）。不许默默带过。
 - **前置校验（审查结论：同意拦截，落点写死）**：条件是 **`tax_enabled=true`（Stripe 自动税遗留开关）但 `tax_config` 缺失/无效**——该状态表示"本想征税"，PayPal 静默 0 税是错误放行。落点三处：`save_paypal` 保存后、启用 PayPal 轨（toggle）、设默认渠道为 PayPal 时任一触发即拦截并提示先在 Tax 页配置或关闭 `tax_enabled`。`tax_enabled` 为假/缺省时无固定税配置是合法的"决定不征税"，不拦。
-- **启用后的配置失效兜底**：若之后 `tax_config` 被删或写坏，Tax 页横幅告警照常（B5 #8 已实测）；结账侧对 PayPal 实物单在该矛盾状态（`tax_enabled=true` 且无合法固定税）时 fail-closed 报错，而不是静默 0 税——守卫放在两个结账入口共用的一处判定（不要在适配器里各自发明规则）。
+- **启用后的配置失效兜底**：若之后 `tax_config` 被删或写坏，Tax 页横幅告警照常（test-plan.md §六人工放行 #8「坏配置横幅」，已在测试批次 5 本地实测）；结账侧对 PayPal 实物单在该矛盾状态（`tax_enabled=true` 且无合法固定税）时 fail-closed 报错，而不是静默 0 税——守卫放在两个结账入口共用的一处判定（不要在适配器里各自发明规则）。
 - `stripeTaxMetadata` 只服务 Stripe，PayPal 不需要（税模式已随 `pending_payments` 快照走）。
 - 后台 Tax 页文案中「Stripe Tax / promo codes」说明同步改为固定税率口径（清理批次统一改）。
 
