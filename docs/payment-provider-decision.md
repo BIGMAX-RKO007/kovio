@@ -93,8 +93,8 @@ Kovio 目前优惠券存在 **Stripe 侧**（`allowPromotionCodes`，Stripe Chec
 - **买家地区限制**：目标市场（日/美/欧）的覆盖是否满足。
 - **Webhook 配置**：PayPal Developer Dashboard 创建应用并注册 webhook，拿到 `client_id` / `client_secret` / `webhook_id`。
 
-## 8 下一步（待你拍板）
+## 8 已拍板与下一步
 
-1. **税务方案**：A 固定税率（推荐）/ B 第三方税务 / C 不收税。
-2. **优惠券**：A 自建 / B 放弃。
-3. 确认后我出详细迁移批次计划（adapter 接口映射、webhook 事件清单、capture 状态机、测试矩阵、灰度步骤、旧 Stripe 代码清理计划）。
+- **税务**：**A 固定税率**（只用 `tax_config`，不再有自动计税）。
+- **优惠券**：**B 放弃**（无券码入口，`discount_cents` 列保留用于历史/手工折扣）。
+- **迁移执行计划**：见 [plans/paypal-migration-plan.md](plans/paypal-migration-plan.md)（待审查）。
