@@ -1,0 +1,22 @@
+{
+  "http_status": 201,
+  "request": {
+    "note": "省略 amount；capture 已部分退款 20.00"
+  },
+  "body": {
+    "id": "REFUND_ID_7",
+    "status": "COMPLETED",
+    "links": [
+      {
+        "href": "https://api.sandbox.paypal.com/v2/payments/refunds/REFUND_ID_7",
+        "rel": "self",
+        "method": "GET"
+      },
+      {
+        "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAPTURE_ID_4",
+        "rel": "up",
+        "method": "GET"
+      }
+    ]
+  }
+}

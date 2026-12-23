@@ -1,6 +1,6 @@
 # PayPal 迁移执行计划（Stripe → PayPal）
 
-> 状态：**已审查定稿**（2026-12-18）。本文件是执行计划书，审查意见已并入正文（webhook 错误分类与 capture 落点、对账双档清扫、sandbox 密钥上生产期间的禁用、金额字符串格式、退款累计口径、税务门控落点）；§12 确认点已全部拍板，代码按 §7 批次开工。
+> 状态：**已审查定稿**（2026-12-18）；**B0 沙箱取证已执行并回写**（2026-12-23，fixtures 见 `test/fixtures/paypal/`）。本文件是执行计划书，审查意见已并入正文（webhook 错误分类与 capture 落点、对账双档清扫、sandbox 密钥上生产期间的禁用、金额字符串格式、退款累计口径、税务门控落点）；§12 确认点已全部拍板，代码按 §7 批次开工。
 > 关联决策文档：[payment-provider-decision.md](../payment-provider-decision.md)。
 > 证据等级：E1 = PayPal 官方文档；E3 = 需在沙箱/账户后台实测确认（文中已标出）。
 
@@ -68,12 +68,12 @@
 |---|---|
 | `lineItems` | `purchase_units[0].items[]`：`name`（截断至 127 字符）、`quantity`（**字符串**）、`unit_amount: { currency_code, value }`；`item_total` = Σ amountCents×qty |
 | 金额格式 | PayPal 金额全是**十进制字符串**。现有 `toMajorUnits()` 返回 number(`money.ts:36`) 不可直塞：新增整数分→字符串格式化助手，按 `minorUnitsPerMajor()` 的指数拼字符串整数部分，覆盖 JPY 零小数与大额浮点误差，禁止浮点乘除后序列化 |
-| `selectedShipping` | 运费 >0 时 breakdown 加 `shipping`；为 0 则省略该键。地址**不上送**（已在站内收集），`shipping_preference: 'NO_SHIPPING'`（该组合需 B0 实测确认被受理） |
-| `selectedTax` | 固定税率：`taxInclusive=false` 且税额 >0 → breakdown 加 `tax_total = taxCents`；`taxInclusive=true` 或税额为 0 → **不加 `tax_total`**（税已含在 item 单价里，PayPal 校验 `item_total + tax_total + shipping - discount = total`，加了会双重计税导致校验失败） |
+| `selectedShipping` | 运费 >0 时 breakdown 加 `shipping`；为 0 则省略该键。地址**不上送**（已在站内收集），`shipping_preference: 'NO_SHIPPING'`（B0 实测：`item_total + shipping` + `NO_SHIPPING` 201 受理） |
+| `selectedTax` | 固定税率：`taxInclusive=false` 且税额 >0 → breakdown 加 `tax_total = taxCents`；`taxInclusive=true` 或税额为 0 → **不加 `tax_total`**（税已含在 item 单价里，PayPal 校验 `item_total + tax_total + shipping - discount = total`，加了会双重计税导致校验失败；B0 实测 inclusive 形态 `total = item_total + shipping` 无 `tax_total` 201 受理） |
 | 合计 | `amount.value` = 按上列格式化助手输出的 `totalWithTax(subtotal, shipping, taxSnapshot)` 字符串形式（`breakdown.discount` 恒省略，新单无折扣） |
 | `successUrl` / `cancelUrl` | `application_context.return_url` / `cancel_url`；另带 `brand_name`（`store_name`，截断至 127 字符）与 `user_action: 'PAY_NOW'` |
-| `metadata.public_id` | `purchase_units[0].custom_id`（≤127 字符）与 `invoice_id`；创建订单的幂等头 `PayPal-Request-Id` 只用于本次 POST 的内部重试，值为 `public_id` 字面量 |
-| `locale` | `application_context.locale`：显式映射表（Kovio locale → PayPal locale，如 ja→`ja_JP`、pt-BR→`pt_BR`，以 B0 实测的 PayPal 口径为准），无映射回落 `en_US`；不得直传站点 locale 字符串 |
+| `metadata.public_id` | `purchase_units[0].custom_id`（≤127 字符）与 `invoice_id`（B0 实测带两字段 201 受理）；创建订单的幂等头 `PayPal-Request-Id` 只用于本次 POST 的内部重试，值为 `public_id` 字面量（B0 实测同 key 同请求重放 → 200 返回同一订单号） |
+| `locale` | `application_context.locale`：显式映射表（Kovio locale → PayPal locale）：`en→en-US`、`ja→ja-JP`、`fr→fr-FR`、`de→de-DE`、`it→it-IT`、`es→es-ES`、`pt-BR→pt-BR`，无映射回落 `en-US`；不得直传站点 locale 字符串（B0 实测：下划线 `en_US` 等 7 个全部 400 `INVALID_PARAMETER_SYNTAX`；连字符 7 个全部 201） |
 | `lineItems[].imageUrl` | PayPal Orders 不支持行项目图片，忽略 |
 
 流程：
@@ -102,7 +102,7 @@
 
 ### 3.4 `refund(sessionId)` 与 `findSessionIdForPayment(paymentId)`
 
-- `refund(orderId)`：`GET /v2/checkout/orders/{orderId}` → 取 `purchase_units[0].payments.captures[0]`（状态 `COMPLETED` / `PARTIALLY_REFUNDED`）→ `POST /v2/payments/captures/{captureId}/refund`。金额口径需 B0 定稿：若 capture 已部分退款，省略金额是否等于退剩余部分、传 capture 原金额是否会被拒，实测后二选一写死（现行按钮语义是"全额退清"，不得在已部分退款时重复退原总额）。找不到 capture → 抛错。退款响应若为 PENDING 类状态，按 B0 结论决定是抛错让管理员稍后同步、还是当成功（现行同步逻辑默认退款已落定，见 §4 B0 第 4 项）。
+- `refund(orderId)`：`GET /v2/checkout/orders/{orderId}` → 取 `purchase_units[0].payments.captures[0]`（状态 `COMPLETED` / `PARTIALLY_REFUNDED`）→ `POST /v2/payments/captures/{captureId}/refund`。**B0 实测（2026-12-23）**：退款响应 201 且 `status=COMPLETED`，响应体只有 `id,status,links`（不含 amount）；capture 已部分退款时，**省略金额（body `{}`）**与**传 capture 原始总额**都返回 201，且实际只退剩余金额（50 已退 5 后传 50 → 实退 45；110 已退 20 后省略金额 → 实退 90），不会重复退；已全额退款后再退 → 422 `UNPROCESSABLE_ENTITY` / issue `CAPTURE_FULLY_REFUNDED`。**定稿：Kovio 全额退款统一省略 amount（body `{}`）**；若响应非 `COMPLETED`（实测均 COMPLETED；PENDING 未观察），按现有约定抛错让管理员稍后同步。找不到 capture → 抛错。
 - `findSessionIdForPayment(captureId)`：`GET /v2/payments/captures/{captureId}` → `supplementary_data.related_ids.order_id`（或 `links[rel=up]` 解析）→ 返回 order id；404 → `null`。
 - 订单映射：`provider_session_id = PayPal order id`，`provider_payment_id = capture id`（入账时写入），因此正常退款事件直接按 capture id 命中订单，`findSessionIdForPayment` 只是兜底。
 
@@ -114,24 +114,26 @@
 
 | 事件 | 触发 | 适配器动作 | 返回 `WebhookResult` | 幂等 / 异常 |
 |---|---|---|---|---|
-| `CHECKOUT.ORDER.APPROVED` | 买家在 PayPal 页批准订单 | **先查快照再 capture**：按 order id 查 `pending_payments`，查不到 → `transient` 完整性错误（回 5xx 并告警，**不执行 capture**——没有快照就没法可靠入账）；查到才 `POST /v2/checkout/orders/{id}/capture`（`PayPal-Request-Id` 用 order id）；已捕获（`ORDER_ALREADY_CAPTURED`，实测码见 B0）视为成功并回读订单确认 capture 状态；capture 结果 COMPLETED → 走共享入账助手直接返回订单（不等单独的 COMPLETED 事件），PENDING → 返回 `pendingReservationId` 保护库存 | `{ type, order?, settlePendingPaymentId?, pendingReservationId? }` | capture 重复调用幂等；capture 瞬时失败 → `transient` 回 5xx 让 PayPal 重试；capture 被拒（永久性 4xx/状态 DENIED）→ 返回释放预留（按 B0 实测的错误码表映射），不无限重试 |
-| `PAYMENT.CAPTURE.COMPLETED` | 扣款成功 | 用事件里的 order id（`resource.supplementary_data.related_ids.order_id`，缺失时解析 `links[rel=up]` 的订单 URL，再缺失才 GET 订单用 `custom_id` 兜底——capture 对象本身通常不带 custom_id）查 `pending_payments`；**校验 capture 金额/币种与快照总额一致**后走共享入账助手（`pendingToPaidOrder(p)` + `providerPaymentId = capture id`） | `{ type, order, settlePendingPaymentId: orderId }` | 订单以 `provider_session_id` 唯一幂等；金额/币种不符或找不到 pending → `transient` 完整性错误（回 5xx + 告警），**不得返回 200 吞掉已扣款事件**（与现有"缺预留时抛错重试"口径一致） |
+| `CHECKOUT.ORDER.APPROVED` | 买家在 PayPal 页批准订单 | **先查快照再 capture**：按 order id 查 `pending_payments`，查不到 → `transient` 完整性错误（回 5xx 并告警，**不执行 capture**——没有快照就没法可靠入账）；查到才 `POST /v2/checkout/orders/{id}/capture`（`PayPal-Request-Id` 用 order id）；已捕获（B0 实测：换新 key 重复 capture → 422 `UNPROCESSABLE_ENTITY` issue `ORDER_ALREADY_CAPTURED`；同 `PayPal-Request-Id` 重放 → 200 同一 capture id `COMPLETED`）视为成功并回读订单确认 capture 状态；capture 结果 COMPLETED → 走共享入账助手直接返回订单（不等单独的 COMPLETED 事件），PENDING → 返回 `pendingReservationId` 保护库存 | `{ type, order?, settlePendingPaymentId?, pendingReservationId? }` | capture 重复调用幂等；capture 瞬时失败 → `transient` 回 5xx 让 PayPal 重试；capture 被拒（永久性 4xx/状态 DENIED）→ 返回释放预留（按 B0 实测的错误码表映射），不无限重试 |
+| `PAYMENT.CAPTURE.COMPLETED` | 扣款成功 | 用事件里的 order id（`resource.supplementary_data.related_ids.order_id`，**B0 实测稳定存在**；缺失时解析 `links[rel=up]` 的订单 URL，再缺失才 GET 订单用 `custom_id` 兜底——B0 实测 capture 对象本身不带 `custom_id`/`invoice_id`）查 `pending_payments`；**校验 capture 金额/币种与快照总额一致**后走共享入账助手（`pendingToPaidOrder(p)` + `providerPaymentId = capture id`） | `{ type, order, settlePendingPaymentId: orderId }` | 订单以 `provider_session_id` 唯一幂等；金额/币种不符或找不到 pending → `transient` 完整性错误（回 5xx + 告警），**不得返回 200 吞掉已扣款事件**（与现有"缺预留时抛错重试"口径一致） |
 | `PAYMENT.CAPTURE.PENDING` | 延迟到账（如 eCheck） | 保护预留 | `{ type, pendingReservationId }` | 幂等 |
-| `PAYMENT.CAPTURE.DENIED` / `PAYMENT.CAPTURE.DECLINED` | 扣款被拒 | 查 pending → 释放预留 | `{ type, releaseReservationId }` | 两个事件名都订阅（v1/v2 口径），处理逻辑相同 |
-| `CHECKOUT.PAYMENT-APPROVAL.REVERSED` | 批准后、扣款前出问题（PayPal 撤销批准） | 查 pending → 释放预留 | `{ type, releaseReservationId }` | 幂等 |
-| `PAYMENT.CAPTURE.REFUNDED` | 退款（Kovio 后台或 PayPal 后台） | 解析 capture id + 退款金额/币种 → `refundSync` | `{ type, refundSync: { eventId: event.id, providerPaymentId: captureId, cumulativeRefundedCents, currency } }` | `event.id` 幂等（`refund_sync_events` 已有）；**退款对象字段与累计口径以 B0 沙箱实测为准**（见下） |
-| `PAYMENT.CAPTURE.REVERSED` | 拒付/撤回 | v1 **不自动改账，但告警必须落可检索记录**（结构化日志 + 对账队列/后台复核信号，与退款冲突的 review_reason 同级入口），不只打一行 console | `{ type }` | 与现有 Stripe dispute 处理口径一致；后续单独立项 |
+| `PAYMENT.CAPTURE.DENIED` / `PAYMENT.CAPTURE.DECLINED` | 扣款被拒 | 查 pending → 释放预留 | `{ type, releaseReservationId }` | 两个事件名均经 Webhooks API 注册成功（B0，同时注册成功）；实际投递未观察；处理逻辑相同 |
+| `CHECKOUT.PAYMENT-APPROVAL.REVERSED` | 批准后、扣款前出问题（PayPal 撤销批准） | 查 pending → 释放预留 | `{ type, releaseReservationId }` | 幂等；B0 实测可通过 Webhooks API 订阅成功，实际投递未观察 |
+| `PAYMENT.CAPTURE.REFUNDED` | 退款（Kovio 后台或 PayPal 后台） | 解析 refund 对象：`resource.id` = refund id；`resource.amount` = **单次退款额**（实测 10/90/5/45/105/20/90）；capture id 取 `resource.links[rel=up]` URL 路径末段；`seller_payable_breakdown.total_refunded_amount` = 该 capture 截至事件投递时的**累计退款额**（连续两笔退款时两封事件都带最终累计值 100/50/110） | `{ type, refundSync: { eventId: event.id, providerPaymentId: captureId, cumulativeRefundedCents: total_refunded_amount, currency } }` | `event.id` 幂等（`refund_sync_events` 已有）；若事件缺 `total_refunded_amount`，降级用 GET `/v2/checkout/orders/{orderId}` → `purchase_units[].payments.refunds[]` Σ amount（实测逐笔列出；GET capture 不含退款列表） |
+| `PAYMENT.CAPTURE.REVERSED` | 拒付/撤回 | v1 **不自动改账，但告警必须落可检索记录**（结构化日志 + 对账队列/后台复核信号，与退款冲突的 review_reason 同级入口），不只打一行 console | `{ type }` | 与现有 Stripe dispute 处理口径一致；事件名可订阅（B0），投递未观察；后续单独立项 |
 | 其他（如 `CHECKOUT.ORDER.COMPLETED` 仅平台用） | — | 忽略 | `{ type }` | — |
 
-**B0 必须取证的事项（E3 → E1，逐项实测后回写本节）**：
-1. `PAYMENT.CAPTURE.REFUNDED` 的实际 `resource` 结构（refund 对象还是 capture 对象、capture id 与订单 id 在哪个字段、金额是单次退款额还是累计）。若只给单次额：定稿累计推导算法（GET capture/order 的哪个字段，或按已持久化的事件金额在同步层累加）——**B3 开工前此项必须有结论**，没有结论不写退款同步代码。
-2. `PAYMENT.CAPTURE.COMPLETED` 里 `supplementary_data.related_ids.order_id` 是否稳定存在；缺失时的兜底（links up / GET 订单 custom_id）走哪条。
-3. 捕获接口已捕获时的确切 HTTP 状态码/错误码（计划按 `ORDER_ALREADY_CAPTURED` 处理，需实测确认）；capture 响应中 `PENDING`/`DENIED` 的状态字段长什么样、拒绝类错误码与 HTTP 状态的映射表。
-4. 已部分退款的 capture 再调全额退款接口的行为（省略金额退剩余还是全额、传原总额是否被拒），以及退款响应状态（COMPLETED/PENDING）——决定 §3.4 的金额口径与"退款未落定先抛错"策略。
-5. `application_context.locale` 的合法取值格式（下划线口径 `en_US`/`ja_JP` 还是连字符），7 个站点语言逐个验证；`shipping_preference: NO_SHIPPING` 与 breakdown 里只有运费金额时是否被受理。
-6. 跳转链接的 rel 全集：`approve` 与 `payer-action` 在卡支付/APM 流程下分别何时出现。
-7. 事件名可用性：在 Dashboard 订阅列表里逐个确认 `PAYMENT.CAPTURE.DENIED` 与 `PAYMENT.CAPTURE.DECLINED` 是否都存在（不存在的不要订阅，代码按实际存在的那个处理）；`CHECKOUT.PAYMENT-APPROVAL.REVERSED` 同样核对。
-8. 订单详情接口在各状态（CREATED/SAVED/APPROVED/PAYER_ACTION_REQUIRED/COMPLETED）下返回的 `status` 与 capture `status` 组合——清扫状态机（§5）以此为准。
+**B0 实测结论（2026-12-23，E1；fixtures 见 `test/fixtures/paypal/`，原始日志未入库）**：
+1. **`PAYMENT.CAPTURE.REFUNDED`**：`resource` 是 **refund 对象**；`resource.id` = refund id；`resource.amount` = **单次退款额**（实测 10/90/5/45/105/20/90）；capture id 在 `resource.links[rel=up]` URL 路径末段（不是 `resource.id`；`resource.payer.merchant_id` 是商家 id）；`resource.seller_payable_breakdown.total_refunded_amount` = 该 capture **截至事件投递时的累计退款额**（连续两笔退款时，部分退款事件与后续事件**都带最终累计值**，如 100.00/50.00/110.00——不是按事件顺序的增量）。累计推导定稿：优先用 `total_refunded_amount` 作 `cumulativeRefundedCents`（语义与 Stripe `charge.amount_refunded` 一致，单调）；缺失时降级为 GET order → Σ`purchase_units[].payments.refunds[].amount`（实测逐笔列出且可靠）；**不要**从 GET capture 找退款列表（实测不含）。**B3 门控已解除。**
+2. **`PAYMENT.CAPTURE.COMPLETED`**：`resource.supplementary_data.related_ids.order_id` **稳定存在**；`links[rel=up]` 同指订单；`custom_id`/`invoice_id` 在 capture 对象上为空（不在 capture 上）。第 3 条兜底链按原设计保留（order_id → links[rel=up] → GET order custom_id）。
+3. **重复 capture**：同 `PayPal-Request-Id` 重放 → **200** 返回同一 capture id `COMPLETED`；换新 key → **422 `UNPROCESSABLE_ENTITY`**，issue `ORDER_ALREADY_CAPTURED`。capture `PENDING`/`DENIED` 的响应字段与拒绝类错误码映射**未观察**（`DENIED`/`DECLINED` 事件名注册成功，投递未观察）。
+4. **部分退款后再退款**：省略金额（body `{}`）→ 201 `COMPLETED`，实际退**剩余**；传原总额 → 201 `COMPLETED`，实际也只退**剩余**（50 已退 5 后传 50 → 实退 45）；已全额退款后再退 → 422 `CAPTURE_FULLY_REFUNDED`。退款响应体只有 `id,status,links`（无 amount）；实测全部同步 `COMPLETED`，`PENDING` 状态未观察。**定稿：Kovio 全额退款统一省略 amount（`{}`）**（见 §3.4）。
+5. **locale 与金额校验**：下划线格式（`en_US`、`ja_JP`、`de_DE`、`fr_FR`、`it_IT`、`es_ES`、`pt_BR`）全部 400 `INVALID_PARAMETER_SYNTAX`；连字符格式（`en-US`、`ja-JP`、`de-DE`、`fr-FR`、`it-IT`、`es-ES`、`pt-BR`）全部 **201**。`NO_SHIPPING` + breakdown `item_total + shipping` 201 受理；inclusive（无 `tax_total`，`total = item_total + shipping`）201 受理；`items[]`（USD 与 JPY 零小数、quantity 字符串）201 受理；带 `custom_id` + `invoice_id` 201 受理。
+6. **跳转链接 rel**：纯 PayPal 账户流 create 响应 links 为 `self / approve / update / capture`；`payer-action` **未观察**（非阻塞；B2 仍保留 approve 优先、payer-action 兜底与两者都缺才抛错）。
+7. **事件名可用性**：Webhooks API 一次注册 8 个事件全部 201 受理，GET 回读一致：`CHECKOUT.ORDER.APPROVED`、`PAYMENT.CAPTURE.COMPLETED`、`PAYMENT.CAPTURE.PENDING`、`PAYMENT.CAPTURE.DENIED`、`PAYMENT.CAPTURE.DECLINED`、`PAYMENT.CAPTURE.REFUNDED`、`PAYMENT.CAPTURE.REVERSED`、`CHECKOUT.PAYMENT-APPROVAL.REVERSED`。实际投递观察到 `APPROVED`、`CAPTURE.COMPLETED`、`CAPTURE.REFUNDED`；其余未观察。
+8. **订单/capture 状态组合**：实测 `CREATED → APPROVED → COMPLETED`（order）与 capture `COMPLETED → PARTIALLY_REFUNDED → REFUNDED`；`SAVED`/`PAYER_ACTION_REQUIRED` 与 capture `PENDING`/`DENIED` 未观察（清扫状态机仍按 §5 保守口径）。
+9. **create 幂等与验签（补充探针）**：同 `PayPal-Request-Id` 重复 create → 首次 201、重放 **200 且同一订单号**；`verify-webhook-signature` 真实事件 `SUCCESS`（200），篡改 body/transmission_id/合法格式错误 webhook_id 均 200 `FAILURE`，非法格式 webhook_id → 400 `INVALID_REQUEST`（`^[a-zA-Z0-9]+$`）。
+10. **未观察项（非阻塞）**：`PAYMENT.CAPTURE.PENDING` / `DENIED` / `DECLINED` 投递、`payer-action`、`CHECKOUT.PAYMENT-APPROVAL.REVERSED` 实际投递、capture `PENDING`/`DENIED` 响应 —— 后续沙箱/生产受控验证再确认；B0 结论已足以支撑 B1/B2/B3 开工。
 
 ---
 
@@ -159,10 +161,10 @@
 ### 5.2 关键规则
 
 1. **入账依据只有三条等价路径**：`PAYMENT.CAPTURE.COMPLETED` 事件、APPROVED 处理中 capture 响应确认为 COMPLETED、近期/到期对账清扫确认 COMPLETED——三者都必须先过共享入账助手的金额校验，且都只由服务端凭据调 PayPal API 后判定，**不信任 `return_url` 回跳参数**（回跳只作"买家已返回"的体验信号，订单页轮询等 webhook/清扫落库）。
-2. **capture 幂等**：`PayPal-Request-Id` = order id；收到「已捕获」错误按成功处理。
+2. **capture 幂等**：`PayPal-Request-Id` = order id；收到「已捕获」错误按成功处理。B0 实测：同 key 重放 → 200 同一 capture id `COMPLETED`；换新 key → 422 `UNPROCESSABLE_ENTITY` issue `ORDER_ALREADY_CAPTURED`。
 3. **重复/乱序**：`APPROVED` 晚于 `CAPTURE.COMPLETED` 到达 → capture 返回已捕获 → 回读订单确认 capture 状态后走共享入账助手（已 settled 时幂等无操作）；`PENDING` 类结果返回 `pendingReservationId`（对终态行是 no-op，代码已确认：`markInventoryReservationPaymentPending` 只更新 `status='active'`）；重复 `CAPTURE.COMPLETED` → `recordPaidOrder` 按 `provider_session_id` 幂等并补发未发邮件。
 4. **无过期 webhook 的兜底（双档）**：`worker.ts` cron 新增 PayPal 对账清扫（与现有 `releaseExpiredReservations` 并列），主扫描源是 `pending_payments`（`backend='paypal' AND status='pending'`，按下单时间正序、限量并逐行兜错，保证一行失败不影响整轮）：
-   - **(a) 近期补救档**：`created_at <= now - 120s` 的 pending 行 → GET 订单 → capture 状态 `COMPLETED` → 共享入账助手入账（金额校验同 §4）；订单状态 `APPROVED` → 补调 capture（结果 COMPLETED 同上入账、PENDING 则标记预留 `payment_pending` 后留待复查）；订单 `CREATED` / `SAVED` / `PAYER_ACTION_REQUIRED` → 本档不动（买家可能还在 PayPal 页上）；capture `PENDING` → 只保护不释放。判定入账一律以 **capture 的 `status`** 为准，不要只看订单 status（订单 COMPLETED 时 capture 仍可能 PENDING，B0 第 8 项核定）。
+   - **(a) 近期补救档**：`created_at <= now - 120s` 的 pending 行 → GET 订单 → capture 状态 `COMPLETED` → 共享入账助手入账（金额校验同 §4）；订单状态 `APPROVED` → 补调 capture（结果 COMPLETED 同上入账、PENDING 则标记预留 `payment_pending` 后留待复查）；订单 `CREATED` / `SAVED` / `PAYER_ACTION_REQUIRED` → 本档不动（买家可能还在 PayPal 页上）；capture `PENDING` → 只保护不释放。判定入账一律以 **capture 的 `status`** 为准，不要只看订单 status（订单 COMPLETED 时 capture 仍可能 PENDING；B0 已观察状态组合见 §4 结论 8，未观察状态仍按保守口径）。
    - **(b) 到期释放档**：预留已过 `expires_at`（写入时已含 grace，扫描直接比较该列、不再叠加）的行重复 (a) 的核对；仍为 CREATED/SAVED/PAYER_ACTION_REQUIRED/不存在 → 释放预留并把 pending 标 expired（同一守卫批量里落两处状态，哪怕中途崩溃，下一轮按 pending 行重新扫到）；capture 为 PENDING 的**永不**在清扫里释放（eCheck 可延迟数日），只复查、留给 COMPLETED/DENIED 事件或人工。
 5. **预留 TTL**：`PAYPAL_CHECKOUT_TTL_SECONDS = 30 * 60`，预留 TTL = 30 分钟 + `RESERVATION_EXPIRY_GRACE_SECONDS`（与 Stripe 同口径；到期时间只写进预留行一次，清扫比较该列）。
 6. **买家晚付**：PayPal 订单实际可支付窗口可能长于本地 TTL；若清扫已释放预留但买家之后仍完成支付，沿用现有 `recordPaidOrder` 对过期预留的处理（记单 + 库存异常 `order_inventory_exceptions`），不静默超卖。

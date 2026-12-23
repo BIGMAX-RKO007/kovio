@@ -1,0 +1,90 @@
+{
+  "_source": "real sandbox API responses (create order, 7 locales)",
+  "underscore_probe": {
+    "note": "下划线格式全部 400 INVALID_PARAMETER_SYNTAX",
+    "results": {
+      "en_US": {
+        "http_status": 400,
+        "name": "INVALID_REQUEST",
+        "issue": "INVALID_PARAMETER_SYNTAX",
+        "field": "/application_context/locale"
+      },
+      "ja_JP": {
+        "http_status": 400,
+        "name": "INVALID_REQUEST",
+        "issue": "INVALID_PARAMETER_SYNTAX",
+        "field": "/application_context/locale"
+      },
+      "de_DE": {
+        "http_status": 400,
+        "name": "INVALID_REQUEST",
+        "issue": "INVALID_PARAMETER_SYNTAX",
+        "field": "/application_context/locale"
+      },
+      "fr_FR": {
+        "http_status": 400,
+        "name": "INVALID_REQUEST",
+        "issue": "INVALID_PARAMETER_SYNTAX",
+        "field": "/application_context/locale"
+      },
+      "it_IT": {
+        "http_status": 400,
+        "name": "INVALID_REQUEST",
+        "issue": "INVALID_PARAMETER_SYNTAX",
+        "field": "/application_context/locale"
+      },
+      "es_ES": {
+        "http_status": 400,
+        "name": "INVALID_REQUEST",
+        "issue": "INVALID_PARAMETER_SYNTAX",
+        "field": "/application_context/locale"
+      },
+      "pt_BR": {
+        "http_status": 400,
+        "name": "INVALID_REQUEST",
+        "issue": "INVALID_PARAMETER_SYNTAX",
+        "field": "/application_context/locale"
+      }
+    }
+  },
+  "hyphen_accepted": {
+    "note": "连字符格式全部 201 受理",
+    "results": {
+      "en-US": {
+        "http_status": 201,
+        "order_id": "ORDER_ID_8",
+        "status": "CREATED"
+      },
+      "ja-JP": {
+        "http_status": 201,
+        "order_id": "ORDER_ID_9",
+        "status": "CREATED"
+      },
+      "de-DE": {
+        "http_status": 201,
+        "order_id": "ORDER_ID_10",
+        "status": "CREATED"
+      },
+      "fr-FR": {
+        "http_status": 201,
+        "order_id": "ORDER_ID_11",
+        "status": "CREATED"
+      },
+      "it-IT": {
+        "http_status": 201,
+        "order_id": "ORDER_ID_12",
+        "status": "CREATED"
+      },
+      "es-ES": {
+        "http_status": 201,
+        "order_id": "ORDER_ID_13",
+        "status": "CREATED"
+      },
+      "pt-BR": {
+        "http_status": 201,
+        "order_id": "ORDER_ID_14",
+        "status": "CREATED"
+      }
+    }
+  }
+}

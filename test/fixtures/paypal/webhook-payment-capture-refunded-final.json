@@ -1,0 +1,65 @@
+{
+  "id": "EVENT_ID_4",
+  "event_version": "1.0",
+  "create_time": "2026-12-23T14:29:25.127Z",
+  "resource_type": "refund",
+  "resource_version": "2.0",
+  "event_type": "PAYMENT.CAPTURE.REFUNDED",
+  "summary": "A $ 90.0 USD capture payment was refunded",
+  "resource": {
+    "id": "REFUND_ID_2",
+    "amount": {
+      "currency_code": "USD",
+      "value": "90.00"
+    },
+    "seller_payable_breakdown": {
+      "gross_amount": {
+        "currency_code": "USD",
+        "value": "90.00"
+      },
+      "paypal_fee": {
+        "currency_code": "USD",
+        "value": "0.00"
+      },
+      "net_amount": {
+        "currency_code": "USD",
+        "value": "90.00"
+      },
+      "total_refunded_amount": {
+        "currency_code": "USD",
+        "value": "100.00"
+      }
+    },
+    "status": "COMPLETED",
+    "create_time": "2026-12-23T06:29:21-08:00",
+    "update_time": "2026-12-23T06:29:21-08:00",
+    "payer": {
+      "email_address": "business@example.invalid",
+      "merchant_id": "MERCHANT_ID_1"
+    },
+    "links": [
+      {
+        "href": "https://api.sandbox.paypal.com/v2/payments/refunds/REFUND_ID_2",
+        "rel": "self",
+        "method": "GET"
+      },
+      {
+        "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAPTURE_ID_1",
+        "rel": "up",
+        "method": "GET"
+      }
+    ]
+  },
+  "links": [
+    {
+      "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/EVENT_ID_4",
+      "rel": "self",
+      "method": "GET"
+    },
+    {
+      "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/EVENT_ID_4/resend",
+      "rel": "resend",
+      "method": "POST"
+    }
+  ]
+}

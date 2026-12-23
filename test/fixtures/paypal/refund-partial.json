@@ -1,0 +1,16 @@
+{
+  "id": "REFUND_ID_1",
+  "status": "COMPLETED",
+  "links": [
+    {
+      "href": "https://api.sandbox.paypal.com/v2/payments/refunds/REFUND_ID_1",
+      "rel": "self",
+      "method": "GET"
+    },
+    {
+      "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAPTURE_ID_1",
+      "rel": "up",
+      "method": "GET"
+    }
+  ]
+}

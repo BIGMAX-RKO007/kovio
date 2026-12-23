@@ -1,0 +1,26 @@
+{
+  "http_status": 201,
+  "request": {
+    "amount": {
+      "currency_code": "USD",
+      "value": "50.00"
+    },
+    "note": "capture 原始总额；capture 已部分退款 5.00"
+  },
+  "body": {
+    "id": "REFUND_ID_4",
+    "status": "COMPLETED",
+    "links": [
+      {
+        "href": "https://api.sandbox.paypal.com/v2/payments/refunds/REFUND_ID_4",
+        "rel": "self",
+        "method": "GET"
+      },
+      {
+        "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAPTURE_ID_2",
+        "rel": "up",
+        "method": "GET"
+      }
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "UNPROCESSABLE_ENTITY",
+  "message": "The requested action could not be performed, semantically incorrect, or failed business validation.",
+  "debug_id": "ca6e81329ce6a",
+  "details": [
+    {
+      "issue": "CAPTURE_FULLY_REFUNDED",
+      "field": "capture_id",
+      "value": "CAPTURE_ID_2",
+      "description": "The capture has already been fully refunded",
+      "location": "path"
+    }
+  ],
+  "links": [
+    {
+      "href": "https://developer.paypal.com/docs/api/payments/v2/#error-CAPTURE_FULLY_REFUNDED",
+      "rel": "information_link"
+    }
+  ]
+}
