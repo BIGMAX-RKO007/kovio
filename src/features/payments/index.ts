@@ -7,6 +7,7 @@ import { createLightningProvider } from './lightning-provider';
 import { getLightningBackend } from './lightning';
 import { createOpenNodeProvider } from './opennode';
 import { createDemoProvider } from './demo';
+import { createPayPalProvider } from './paypal';
 import { getSecret, vaultReady } from '../secrets/store';
 
 export type { PaymentProvider } from './provider';
@@ -16,6 +17,7 @@ export {
   RESERVATION_EXPIRY_GRACE_SECONDS,
 } from './provider';
 export { DEMO_CHECKOUT_TTL_SECONDS } from './demo';
+export { PAYPAL_CHECKOUT_TTL_SECONDS } from './paypal';
 
 // 'demo' is a first-class method — a simulated checkout that's ALWAYS offered
 // (records a real, demo-tagged order). The real rails work only when configured.
@@ -151,8 +153,14 @@ export async function getPaymentProvider(method?: PaymentMethod): Promise<Paymen
         getSecret(env.DB, 'paypal_webhook_id'),
       ]);
       if (!clientId || !clientSecret || !webhookId) throw new Error('PayPal is not fully configured.');
-      // Adapter (createCheckout / verifyWebhook / refund) lands in B2/B3; fail closed until then.
-      throw new Error('PayPal adapter is not available yet.');
+      return createPayPalProvider({
+        db: env.DB,
+        clientId,
+        clientSecret,
+        webhookId,
+        mode: settings.paypalMode,
+        baseUrlOverride: settings.paypalApiBaseUrl,
+      });
     }
     case 'stripe':
     default: {

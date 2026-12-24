@@ -21,7 +21,7 @@
     "check": "npm run theme:sync && astro check",
     "test": "npm run theme:sync && vitest run",
     "test:watch": "vitest",
-    "test:integration": "node --experimental-strip-types test/integration/reservations.mjs && node --experimental-strip-types test/integration/refunds.mjs && node --experimental-strip-types test/integration/media.mjs && node --experimental-strip-types test/integration/menus.mjs && node --experimental-strip-types test/integration/guest-access.mjs && node --experimental-strip-types test/integration/shipping.mjs && node --experimental-strip-types test/integration/api-keys.mjs && node --experimental-strip-types test/integration/tax.mjs && node test/integration/d1-integration.mjs",
+    "test:integration": "node --experimental-strip-types test/integration/reservations.mjs && node --experimental-strip-types test/integration/refunds.mjs && node --experimental-strip-types test/integration/media.mjs && node --experimental-strip-types test/integration/menus.mjs && node --experimental-strip-types test/integration/guest-access.mjs && node --experimental-strip-types test/integration/shipping.mjs && node --experimental-strip-types test/integration/api-keys.mjs && node --experimental-strip-types test/integration/tax.mjs && node test/integration/d1-integration.mjs && node test/integration/paypal-checkout.mjs",
     "test:admin-routes": "node test/integration/admin-routes.mjs",
     "test:admin-actions": "node test/integration/admin-actions.mjs",
     "test:faults": "node test/integration/faults.mjs",

@@ -45,6 +45,16 @@ const GUIDES: Record<string, Guide> = {
       `Point its webhook at ${origin}/api/webhook/opennode, and set the default rail to OpenNode in Settings → Payments.`,
     ],
   },
+  paypal: {
+    title: 'Set up PayPal payments',
+    intro: 'Hosted PayPal Checkout (Orders v2) with card and PayPal account payment.',
+    steps: [
+      'In PayPal Developer Dashboard → Apps & Credentials, create a Merchant app in Sandbox first and copy its Client ID and Secret key.',
+      'Register a webhook pointing at ' + origin + '/api/webhook/paypal, then copy its Webhook ID from the webhook details page.',
+      'In Admin → Settings → Payments → PayPal, choose Sandbox and paste all three keys (Client ID, Secret key, Webhook ID) together; saving verifies the credentials before storing them encrypted.',
+      'Run a small sandbox order and refund to confirm checkout, webhook delivery, and refunds, then switch Mode to Live with your approved business-account credentials and a Live webhook at the same URL.',
+    ],
+  },
 };
 const guide = GUIDES[method] ?? null;
 ---
