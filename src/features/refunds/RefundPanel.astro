@@ -17,14 +17,15 @@ const remaining = refundableCents(order);
 const method = order.payment_method;
 
 // Which controls make sense depends on what the rail can actually do, not on
-// what Kovio would like it to do. Only Stripe can be refunded through an API;
-// everything else is money the merchant moved themselves and is telling us about.
+// what Kovio would like it to do. Only Stripe and PayPal can be refunded through
+// an API; everything else is money the merchant moved themselves and is telling
+// us about.
 const canRefundViaProvider =
-  (method === 'stripe' || method == null) &&
+  (method === 'stripe' || method === 'paypal' || method == null) &&
   !!order.provider_session_id &&
   remaining > 0 &&
   order.external_refunded_cents === 0;
-const canSyncProvider = (method === 'stripe' || method == null) && remaining > 0;
+const canSyncProvider = (method === 'stripe' || method === 'paypal' || method == null) && remaining > 0;
 const isDemo = method === 'demo';
 const canRecord = remaining > 0;
 

@@ -73,6 +73,7 @@ const orderRef = order
 // Human label for the rail the order was paid on (NULL = legacy, hidden).
 const PAYMENT_LABELS: Record<string, string> = {
   stripe: t('store.payment.card_label'),
+  paypal: t('store.payment.paypal_label'),
   lightning: t('store.payment.lightning_label'),
   opennode: t('store.payment.bitcoin_label'),
   demo: t('store.payment.demo_label'),

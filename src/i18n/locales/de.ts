@@ -109,6 +109,7 @@ const messages = {
   "store.payment.card_label": "Karte",
   "store.payment.lightning_label": "Blitz",
   "store.payment.bitcoin_label": "Bitcoin",
+  "store.payment.paypal_label": "PayPal",
   "store.payment.demo_order": "Testbestellung aufgeben",
   "store.payment.demo_note_submit": "Keine Karte wird belastet. Das Absenden erstellt eine echte Bestellung mit dem Tag \"Demo\", damit Sie den gesamten Ablauf sehen können.",
   "store.payment.setup": "Einrichten",

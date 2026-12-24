@@ -110,6 +110,7 @@ const messages = {
   "store.payment.card_label": "カード",
   "store.payment.lightning_label": "ライトニング",
   "store.payment.bitcoin_label": "ビットコイン",
+  "store.payment.paypal_label": "PayPal",
   "store.payment.demo_order": "デモ注文を登録する",
   "store.payment.demo_note_submit": "カードは請求されません。提出すると、‘demo’タグが付いた実際の注文となり、全フローを確認できます。",
   "store.payment.setup": "セットアップ",

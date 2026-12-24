@@ -18,6 +18,7 @@ import {
   isPaymentMethod,
   type PaymentMethod,
 } from '../../features/payments';
+import { probePayPalOAuth } from '../../features/payments/paypal';
 import {
   getStoreSettings,
   setSetting,
@@ -269,6 +270,65 @@ if (Astro.request.method === 'POST') {
     }
   } else if (action === 'save_stripe') {
     await applySecrets(['stripe_secret_key', 'stripe_webhook_secret']);
+  } else if (action === 'save_paypal') {
+    const mode = String(form.get('paypal_mode') ?? '');
+    if (mode !== 'sandbox' && mode !== 'live') {
+      validationError = 'Choose a valid PayPal mode.';
+    } else if (!capabilities.vault) {
+      validationError = 'Set SECRETS_KEK before saving PayPal credentials.';
+    } else {
+      const names: SecretName[] = [
+        'paypal_client_id',
+        'paypal_client_secret',
+        'paypal_webhook_id',
+      ];
+      const supplied = names.map((n) => String(form.get(`secret:${n}`) ?? '').trim());
+      const cleared = names.map((n) => String(form.get(`clear:${n}`)) === '1');
+      const existing = await Promise.all(
+        names.map(async (n) => {
+          try {
+            return (await getSecret(env.DB, n)) ?? '';
+          } catch {
+            return '';
+          }
+        }),
+      );
+      const next = names.map((_, i) => (cleared[i] ? '' : supplied[i] || existing[i]));
+      const anyPresent = next.some(Boolean);
+      if (anyPresent && next.some((v) => !v)) {
+        validationError =
+          'Add the PayPal Client ID, Secret key, and Webhook ID together (or remove all three).';
+      } else if (anyPresent) {
+        const current = await getStoreSettings(env.DB);
+        const probe = await probePayPalOAuth({
+          clientId: next[0],
+          clientSecret: next[1],
+          mode,
+          baseUrlOverride: mode === 'sandbox' ? current.paypalApiBaseUrl : null,
+        });
+        if (!probe.ok) {
+          validationError = `PayPal credentials check failed: ${probe.reason}`;
+        }
+      }
+      if (!validationError) {
+        try {
+          for (let i = 0; i < names.length; i++) {
+            if (cleared[i]) await setSecret(env.DB, names[i], null);
+            else if (supplied[i]) await setSecret(env.DB, names[i], supplied[i]);
+          }
+          await setSetting(env.DB, 'paypal_mode', mode);
+          // Removing the last PayPal secret must not leave it as the default rail.
+          if (!anyPresent) {
+            const after = await getStoreSettings(env.DB);
+            if (after.paymentProvider === 'paypal') {
+              await setSetting(env.DB, 'payment_provider', null);
+            }
+          }
+        } catch {
+          validationError = 'Could not store PayPal credentials. Check SECRETS_KEK.';
+        }
+      }
+    }
   } else if (action === 'save_lightning') {
     const requestedBackend = String(form.get('lightning_backend') ?? '');
     if (requestedBackend !== 'lnbits' && requestedBackend !== 'phoenixd') {
@@ -443,6 +503,7 @@ const featureRows = baseFeatureRows.map((row) => ({
 
 const paymentMethods: { m: PaymentMethod; label: string }[] = [
   { m: 'stripe', label: 'Card (Stripe)' },
+  { m: 'paypal', label: 'PayPal' },
   { m: 'lightning', label: 'Lightning' },
   { m: 'opennode', label: 'Bitcoin (OpenNode)' },
   { m: 'demo', label: 'Demo checkout' },
@@ -460,6 +521,7 @@ const payments = {
   lnbitsUrl: settings.lnbitsUrl ?? '',
   phoenixdUrl: settings.phoenixdUrl ?? '',
   opennodeApiUrl: settings.opennodeApiUrl ?? '',
+  paypalMode: settings.paypalMode,
 };
 
 // Encrypted key vault (features/secrets). Keys are write-only — stored AES-GCM in
@@ -1001,6 +1063,46 @@ const sections = [
           <input type="hidden" name="_action" value="save_stripe" />
           <SecretField name="stripe_secret_key" label="Secret key" hint="sk_live_… or sk_test_…" storedInD1={inD1('stripe_secret_key')} vault={vault} />
           <SecretField name="stripe_webhook_secret" label="Webhook signing secret" hint="whsec_…" storedInD1={inD1('stripe_webhook_secret')} vault={vault} />
+          {vault && (
+            <button type="submit" class="mt-1 rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover">
+              Save
+            </button>
+          )}
+        </form>
+      </div>
+
+      {/* PayPal */}
+      <div class="rounded-lg border border-gray-200 bg-white p-4">
+        <div class="mb-3 flex items-center justify-between gap-3">
+          <div>
+            <p class="font-medium">PayPal</p>
+            <p class={pmMap.paypal.installed ? 'text-xs text-gray-500' : 'text-xs text-amber-700'}>
+              {pmMap.paypal.installed
+                ? `Live (${payments.paypalMode === 'live' ? 'Live' : 'Sandbox'})`
+                : 'Add the PayPal Client ID, Secret key, and Webhook ID to go live'}
+            </p>
+          </div>
+          {pmMap.paypal.installed && <MethodToggle method="paypal" enabled={pmMap.paypal.enabled} label="PayPal" />}
+        </div>
+        <form method="POST" class="space-y-3 border-t border-gray-100 pt-3">
+          <input type="hidden" name="_action" value="save_paypal" />
+          <label class="flex w-fit flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">
+            Environment
+            <select
+              name="paypal_mode"
+              class="w-40 rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
+            >
+              <option value="sandbox" selected={payments.paypalMode === 'sandbox'}>Sandbox</option>
+              <option value="live" selected={payments.paypalMode === 'live'}>Live</option>
+            </select>
+          </label>
+          <SecretField name="paypal_client_id" label="Client ID" hint="From PayPal Developer → Apps & Credentials" storedInD1={inD1('paypal_client_id')} vault={vault} />
+          <SecretField name="paypal_client_secret" label="Secret key" hint="Secret key 1" storedInD1={inD1('paypal_client_secret')} vault={vault} />
+          <SecretField name="paypal_webhook_id" label="Webhook ID" hint="From PayPal Developer → Webhooks" storedInD1={inD1('paypal_webhook_id')} vault={vault} />
+          <p class="text-xs text-gray-400">
+            Saving checks the credentials against PayPal before storing. Webhook URL:
+            <code>/api/webhook/paypal</code>.
+          </p>
           {vault && (
             <button type="submit" class="mt-1 rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover">
               Save

@@ -110,6 +110,7 @@ const messages = {
   "store.payment.card_label": "Tarjeta",
   "store.payment.lightning_label": "Lightning",
   "store.payment.bitcoin_label": "Bitcoin",
+  "store.payment.paypal_label": "PayPal",
   "store.payment.demo_order": "Realizar pedido de demostración",
   "store.payment.demo_note_submit": "No se carga ninguna tarjeta. Al enviar la solicitud, se realiza un pedido real etiquetado como “demo” para que pueda ver el flujo completo.",
   "store.payment.setup": "Configurar",
