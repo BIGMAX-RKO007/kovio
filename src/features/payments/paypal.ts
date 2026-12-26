@@ -78,7 +78,14 @@ export async function probePayPalOAuth(
   // fetch throws "Illegal invocation" when detached from globalThis.
   const fetchImpl = params.fetchImpl ?? ((input, init) => fetch(input, init));
   const base = paypalApiBaseUrl(params.mode, params.baseUrlOverride);
-  const basic = btoa(`${params.clientId}:${params.clientSecret}`);
+  let basic: string;
+  try {
+    // btoa throws on non-Latin1 input (e.g. a paste that picked up fullwidth or
+    // CJK characters) — that must be a validation failure, not a 500.
+    basic = btoa(`${params.clientId}:${params.clientSecret}`);
+  } catch {
+    return { ok: false, reason: 'PayPal credentials contain invalid characters — re-copy the Client ID and Secret key values only.' };
+  }
   try {
     const res = await fetchImpl(`${base}/v1/oauth2/token`, {
       method: 'POST',
@@ -189,7 +196,12 @@ async function fetchPayPalToken(deps: PayPalOAuthDeps): Promise<string> {
     return cached.accessToken;
   }
 
-  const basic = btoa(`${deps.clientId}:${deps.clientSecret}`);
+  let basic: string;
+  try {
+    basic = btoa(`${deps.clientId}:${deps.clientSecret}`);
+  } catch {
+    throw new PayPalApiError('PayPal credentials contain invalid characters; re-save them in Admin → Settings.');
+  }
   let res: Response;
   try {
     res = await deps.fetchImpl(`${deps.base}/v1/oauth2/token`, {

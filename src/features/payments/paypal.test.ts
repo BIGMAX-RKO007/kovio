@@ -107,6 +107,19 @@ describe('probePayPalOAuth', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).toContain('Could not reach PayPal');
   });
+
+  it('rejects non-Latin1 credential input instead of throwing (btoa guard)', async () => {
+    const fetchImpl = vi.fn(async () => new Response('{}', { status: 200 })) as unknown as typeof fetch;
+    const result = await probePayPalOAuth({
+      clientId: 'cid',
+      clientSecret: '密钥secret',
+      mode: 'sandbox',
+      fetchImpl,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toContain('invalid characters');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
 });
 
 describe('PayPalWebhookError', () => {
