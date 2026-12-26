@@ -33,6 +33,9 @@ import {
 } from '../../../../features/shipping/labelStore';
 import { queueNotification } from '../../../../features/email/outboxStore';
 import {
+  advanceProviderApiRefund,
+  claimProviderApiRefund,
+  failProviderApiRefund,
   recordExternalRefund,
   syncProviderRefund,
   voidRecordedRefund,
@@ -179,6 +182,52 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
         return fail(
           'Refunds are not supported for this payment method — return the money yourself, then use "Record refund".',
         );
+      }
+      // Rails with async refund settlement (PayPal): persist the pending ledger
+      // row BEFORE moving money, then advance only once the provider confirms
+      // COMPLETED. A PENDING response leaves the row pending for the
+      // PAYMENT.CAPTURE.REFUNDED webhook to reconcile.
+      if (provider.refundWithStatus) {
+        const claimed = await claimProviderApiRefund(env.DB, {
+          orderId: id,
+          amountCents: refundableCents(order),
+          provider: order.payment_method ?? 'stripe',
+          idempotencyKey: `admin:provider-refund:${id}:${order.amount_total_cents}`,
+          reason: reason ?? 'Full refund issued from Kovio',
+          createdBy: admin,
+        });
+        if (!claimed.ok) {
+          return fail(
+            claimed.reason === 'duplicate'
+              ? 'A refund is already in progress or recorded for this order.'
+              : 'This order can no longer be refunded.',
+          );
+        }
+        let outcome: { status: string; refundId?: string | null };
+        try {
+          outcome = await provider.refundWithStatus(order.provider_session_id);
+        } catch (err) {
+          await failProviderApiRefund(env.DB, claimed.refund.id);
+          return fail(`Refund failed: ${(err as Error).message}`);
+        }
+        if (outcome.status !== 'COMPLETED') {
+          // Money may be in flight at PayPal; keep the row pending and let the
+          // refund webhook (or manual sync) advance the order total.
+          return notice(
+            `Refund initiated (${outcome.status.toLowerCase()}) at PayPal. The order will update when the provider confirms it.`,
+          );
+        }
+        const advanced = await advanceProviderApiRefund(env.DB, {
+          refundId: claimed.refund.id,
+          idempotencyKey: claimed.refund.idempotency_key,
+          cumulativeRefundedCents: order.amount_total_cents,
+          providerRefundId: outcome.refundId ?? null,
+        });
+        if (advanced.ok && advanced.advanced && advanced.refund) {
+          await queueRefundNotice(env.DB, advanced.refund);
+          await deliverRefundNotice(id);
+        }
+        return back;
       }
       await provider.refund(order.provider_session_id);
     } catch (err) {

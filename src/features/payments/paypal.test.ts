@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { CreateCheckoutParams } from './provider';
+import type { PendingPayment } from './lightning/pending';
 import {
   PAYPAL_LIVE_BASE_URL,
   PAYPAL_SANDBOX_BASE_URL,
@@ -121,14 +122,21 @@ describe('PayPalWebhookError', () => {
 // B2 runtime provider
 // ---------------------------------------------------------------------------
 
-function fakeDb(): { db: D1Database; pendingRuns: unknown[][] } {
+function fakeDb(seed: PendingPayment[] = []): { db: D1Database; pendingRuns: unknown[][] } {
   const pendingRuns: unknown[][] = [];
+  const pending = [...seed];
   const db = {
     prepare(sql: string) {
       return {
         bind(...args: unknown[]) {
           return {
             async first() {
+              if (sql.includes('FROM pending_payments WHERE payment_hash = ?')) {
+                return pending.find((row) => row.payment_hash === args[0]) ?? null;
+              }
+              if (sql.includes('FROM pending_payments WHERE public_id = ?')) {
+                return pending.find((row) => row.public_id === args[0]) ?? null;
+              }
               // getSetting('store_name') → unset, so brand_name falls back to host.
               return null;
             },
@@ -159,6 +167,73 @@ function checkoutParams(overrides: Partial<CreateCheckoutParams> = {}): CreateCh
     ...overrides,
   };
 }
+
+function pendingPayment(overrides: Partial<PendingPayment> = {}): PendingPayment {
+  return {
+    id: 1,
+    public_id: 'ord_1',
+    payment_hash: 'ORDER_1',
+    backend: 'paypal',
+    bolt11: null,
+    amount_sat: null,
+    amount_total_cents: 10000,
+    currency: 'USD',
+    email: 'buyer@example.com',
+    items: '[{"id":1,"q":1,"n":"Widget","p":10000}]',
+    shipping_cents: 0,
+    tax_cents: 0,
+    tax_rate_bps: null,
+    tax_inclusive: 0,
+    shipping_label: null,
+    shipping_weight_grams: null,
+    delivery_method: null,
+    ship_address: null,
+    reservation_id: 'ord_1',
+    status: 'pending',
+    expires_at: null,
+    created_at: '2026-01-01 00:00:00',
+    ...overrides,
+  };
+}
+
+function webhookHeaders(): Headers {
+  return new Headers({
+    'paypal-transmission-id': 'transmission-1',
+    'paypal-transmission-sig': 'signature-1',
+    'paypal-transmission-time': '2026-01-01T00:00:00Z',
+    'paypal-cert-url': 'https://api-m.sandbox.paypal.com/cert.pem',
+    'paypal-auth-algo': 'SHA256withRSA',
+  });
+}
+
+let webhookProviderSeq = 0;
+function webhookProvider(db: D1Database, fetchImpl: typeof fetch) {
+  webhookProviderSeq += 1;
+  return createPayPalProvider({
+    db,
+    clientId: `cid-webhook-${webhookProviderSeq}`,
+    clientSecret: 'csec',
+    webhookId: 'wh',
+    mode: 'sandbox',
+    fetchImpl,
+  });
+}
+
+function stubPayPalFetch(
+  handler: (url: string, init?: RequestInit) => Response | undefined,
+): typeof fetch {
+  return vi.fn(async (input: any, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith('/v1/oauth2/token')) {
+      return jsonResponse({ access_token: 'tok-webhook', expires_in: 3600 });
+    }
+    const response = handler(url, init);
+    if (response) return response;
+    throw new Error(`Unexpected URL ${url}`);
+  }) as unknown as typeof fetch;
+}
+
+const verifySuccess = () => jsonResponse({ verification_status: 'SUCCESS' });
 
 describe('formatPayPalAmount / PAYPAL_LOCALES', () => {
   it('formats decimal, zero-decimal and 3-decimal minor units without float errors', () => {
@@ -369,16 +444,233 @@ describe('createPayPalProvider OAuth errors', () => {
   });
 });
 
-describe('createPayPalProvider.verifyWebhook (B2 stub)', () => {
-  it('throws a transient PayPalWebhookError so the route maps it to 502', async () => {
+describe('createPayPalProvider.verifyWebhook (B3)', () => {
+  it('rejects malformed payloads and missing transmission headers before any API call', async () => {
     const { db } = fakeDb();
-    const provider = createPayPalProvider({
-      db, clientId: 'cid-wh', clientSecret: 'csec', webhookId: 'wh', mode: 'sandbox',
+    const fetchImpl = vi.fn() as unknown as typeof fetch;
+    const provider = webhookProvider(db, fetchImpl);
+    await expect(provider.verifyWebhook('not json', webhookHeaders())).rejects.toMatchObject({
+      kind: 'signature',
     });
-    await expect(provider.verifyWebhook('{}', new Headers())).rejects.toMatchObject({
-      name: 'PayPalWebhookError',
-      kind: 'transient',
-      message: 'PayPal webhook verification lands in B3.',
+    await expect(
+      provider.verifyWebhook(JSON.stringify({ event_type: 'PAYMENT.CAPTURE.PENDING' }), new Headers()),
+    ).rejects.toMatchObject({ kind: 'signature' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('maps verify API 400/FAILURE to signature and 429 to transient', async () => {
+    const cases: Array<[() => Response, string]> = [
+      [() => jsonResponse({ name: 'INVALID_REQUEST' }, 400), 'signature'],
+      [() => jsonResponse({ verification_status: 'FAILURE' }), 'signature'],
+      [() => jsonResponse({ error: 'slow down' }, 429), 'transient'],
+    ];
+    for (const [response, kind] of cases) {
+      const { db } = fakeDb();
+      const fetchImpl = stubPayPalFetch((url) =>
+        url.endsWith('/v1/notifications/verify-webhook-signature') ? response() : undefined,
+      );
+      const provider = webhookProvider(db, fetchImpl);
+      await expect(
+        provider.verifyWebhook(JSON.stringify({ event_type: 'PAYMENT.CAPTURE.PENDING' }), webhookHeaders()),
+      ).rejects.toMatchObject({ kind });
+    }
+  });
+
+  it('settles CAPTURE.COMPLETED from the local snapshot', async () => {
+    const { db } = fakeDb([pendingPayment()]);
+    const fetchImpl = stubPayPalFetch((url) =>
+      url.endsWith('/v1/notifications/verify-webhook-signature') ? verifySuccess() : undefined,
+    );
+    const provider = webhookProvider(db, fetchImpl);
+    const result = await provider.verifyWebhook(
+      JSON.stringify({
+        id: 'EVENT_1',
+        event_type: 'PAYMENT.CAPTURE.COMPLETED',
+        resource: {
+          id: 'CAPTURE_1',
+          amount: { currency_code: 'USD', value: '100.00' },
+          supplementary_data: { related_ids: { order_id: 'ORDER_1' } },
+        },
+      }),
+      webhookHeaders(),
+    );
+    expect(result.type).toBe('PAYMENT.CAPTURE.COMPLETED');
+    expect(result.settlePendingPaymentId).toBe('ORDER_1');
+    expect(result.pendingReservationId).toBeUndefined();
+    expect(result.order).toMatchObject({
+      providerSessionId: 'ORDER_1',
+      providerPaymentId: 'CAPTURE_1',
+      amountTotalCents: 10000,
+      email: 'buyer@example.com',
+    });
+  });
+
+  it('holds a mismatched capture for review without settling or retrying forever', async () => {
+    const { db } = fakeDb([pendingPayment()]);
+    const fetchImpl = stubPayPalFetch((url) =>
+      url.endsWith('/v1/notifications/verify-webhook-signature') ? verifySuccess() : undefined,
+    );
+    const provider = webhookProvider(db, fetchImpl);
+    const result = await provider.verifyWebhook(
+      JSON.stringify({
+        event_type: 'PAYMENT.CAPTURE.COMPLETED',
+        resource: {
+          id: 'CAPTURE_MISMATCH',
+          amount: { currency_code: 'USD', value: '50.00' },
+          supplementary_data: { related_ids: { order_id: 'ORDER_1' } },
+        },
+      }),
+      webhookHeaders(),
+    );
+    expect(result).toEqual({
+      type: 'PAYMENT.CAPTURE.COMPLETED',
+      pendingReservationId: 'ord_1',
+    });
+    expect(result.order).toBeUndefined();
+  });
+
+  it('rejects CAPTURE.COMPLETED without a capture id', async () => {
+    const { db } = fakeDb([pendingPayment()]);
+    const fetchImpl = stubPayPalFetch((url) =>
+      url.endsWith('/v1/notifications/verify-webhook-signature') ? verifySuccess() : undefined,
+    );
+    const provider = webhookProvider(db, fetchImpl);
+    await expect(
+      provider.verifyWebhook(
+        JSON.stringify({
+          event_type: 'PAYMENT.CAPTURE.COMPLETED',
+          resource: {
+            amount: { currency_code: 'USD', value: '100.00' },
+            supplementary_data: { related_ids: { order_id: 'ORDER_1' } },
+          },
+        }),
+        webhookHeaders(),
+      ),
+    ).rejects.toMatchObject({ kind: 'transient' });
+  });
+
+  it('captures an APPROVED order once with the order id as request id', async () => {
+    const { db } = fakeDb([pendingPayment({ email: null })]);
+    let captureInit: RequestInit | undefined;
+    const fetchImpl = stubPayPalFetch((url, init) => {
+      if (url.endsWith('/v1/notifications/verify-webhook-signature')) return verifySuccess();
+      if (url.endsWith('/v2/checkout/orders/ORDER_1/capture')) {
+        captureInit = init;
+        // Real Orders v2 capture response: an Order with a nested capture.
+        return jsonResponse({
+          id: 'ORDER_1',
+          status: 'COMPLETED',
+          purchase_units: [{
+            payments: {
+              captures: [{
+                id: 'CAPTURE_1',
+                status: 'COMPLETED',
+                amount: { currency_code: 'USD', value: '100.00' },
+              }],
+            },
+          }],
+        });
+      }
+      return undefined;
+    });
+    const provider = webhookProvider(db, fetchImpl);
+    const result = await provider.verifyWebhook(
+      JSON.stringify({
+        event_type: 'CHECKOUT.ORDER.APPROVED',
+        resource: { id: 'ORDER_1', payer: { email_address: 'payer@example.com' } },
+      }),
+      webhookHeaders(),
+    );
+    expect(result.order).toMatchObject({
+      providerPaymentId: 'CAPTURE_1',
+      email: 'payer@example.com',
+    });
+    expect(captureInit?.method).toBe('POST');
+    expect(captureInit?.body).toBe('{}');
+    expect((captureInit?.headers as Record<string, string>)['PayPal-Request-Id']).toBe('ORDER_1');
+  });
+
+  it('re-reads an already captured order instead of capturing twice', async () => {
+    const { db } = fakeDb([pendingPayment()]);
+    let captureCalls = 0;
+    const fetchImpl = stubPayPalFetch((url) => {
+      if (url.endsWith('/v1/notifications/verify-webhook-signature')) return verifySuccess();
+      if (url.endsWith('/v2/checkout/orders/ORDER_1/capture')) {
+        captureCalls += 1;
+        return jsonResponse({ details: [{ issue: 'ORDER_ALREADY_CAPTURED' }] }, 422);
+      }
+      if (url.endsWith('/v2/checkout/orders/ORDER_1')) {
+        return jsonResponse({
+          purchase_units: [{
+            payments: {
+              captures: [{
+                id: 'CAPTURE_1',
+                status: 'COMPLETED',
+                amount: { currency_code: 'USD', value: '100.00' },
+              }],
+            },
+          }],
+        });
+      }
+      return undefined;
+    });
+    const provider = webhookProvider(db, fetchImpl);
+    const result = await provider.verifyWebhook(
+      JSON.stringify({ event_type: 'CHECKOUT.ORDER.APPROVED', resource: { id: 'ORDER_1' } }),
+      webhookHeaders(),
+    );
+    expect(captureCalls).toBe(1);
+    expect(result.order).toMatchObject({ providerPaymentId: 'CAPTURE_1' });
+  });
+
+  it('protects PENDING captures and releases DENIED captures', async () => {
+    const { db } = fakeDb([pendingPayment()]);
+    const fetchImpl = stubPayPalFetch((url) =>
+      url.endsWith('/v1/notifications/verify-webhook-signature') ? verifySuccess() : undefined,
+    );
+    const provider = webhookProvider(db, fetchImpl);
+    const resource = {
+      id: 'CAPTURE_1',
+      supplementary_data: { related_ids: { order_id: 'ORDER_1' } },
+    };
+    const pending = await provider.verifyWebhook(
+      JSON.stringify({ event_type: 'PAYMENT.CAPTURE.PENDING', resource }),
+      webhookHeaders(),
+    );
+    expect(pending).toEqual({ type: 'PAYMENT.CAPTURE.PENDING', pendingReservationId: 'ord_1' });
+    const denied = await provider.verifyWebhook(
+      JSON.stringify({ event_type: 'PAYMENT.CAPTURE.DENIED', resource }),
+      webhookHeaders(),
+    );
+    expect(denied).toEqual({ type: 'PAYMENT.CAPTURE.DENIED', releaseReservationId: 'ord_1' });
+  });
+
+  it('uses the cumulative refunded total, never the single-refund delta', async () => {
+    const { db } = fakeDb();
+    const fetchImpl = stubPayPalFetch((url) =>
+      url.endsWith('/v1/notifications/verify-webhook-signature') ? verifySuccess() : undefined,
+    );
+    const provider = webhookProvider(db, fetchImpl);
+    const result = await provider.verifyWebhook(
+      JSON.stringify({
+        id: 'EVENT_REFUND_1',
+        event_type: 'PAYMENT.CAPTURE.REFUNDED',
+        resource: {
+          id: 'REFUND_1',
+          amount: { currency_code: 'USD', value: '10.00' },
+          seller_payable_breakdown: {
+            total_refunded_amount: { currency_code: 'USD', value: '100.00' },
+          },
+          links: [{ rel: 'up', href: 'https://api-m.sandbox.paypal.com/v2/payments/captures/CAPTURE_1' }],
+        },
+      }),
+      webhookHeaders(),
+    );
+    expect(result.refundSync).toEqual({
+      eventId: 'EVENT_REFUND_1',
+      providerPaymentId: 'CAPTURE_1',
+      cumulativeRefundedCents: 10000,
+      currency: 'USD',
     });
   });
 });
@@ -427,6 +719,49 @@ describe('createPayPalProvider.refund / findSessionIdForPayment', () => {
       mode: 'sandbox', fetchImpl,
     });
     await expect(provider.refund!('ORDER_2')).rejects.toThrow(/PENDING/);
+  });
+
+  it('treats a refund response without a status as pending, not completed', async () => {
+    const { db } = fakeDb();
+    const fetchImpl = stubPayPalFetch((url) => {
+      if (url.endsWith('/v2/checkout/orders/ORDER_EMPTY_STATUS')) {
+        return jsonResponse({
+          purchase_units: [{ payments: { captures: [{ id: 'CAPTURE_EMPTY', status: 'COMPLETED' }] } }],
+        });
+      }
+      if (url.endsWith('/v2/payments/captures/CAPTURE_EMPTY/refund')) {
+        return jsonResponse({ id: 'REFUND_EMPTY' }, 201);
+      }
+      return undefined;
+    });
+    const provider = createPayPalProvider({
+      db, clientId: 'cid-refund-empty', clientSecret: 'csec', webhookId: 'wh',
+      mode: 'sandbox', fetchImpl,
+    });
+    await expect(provider.refundWithStatus!('ORDER_EMPTY_STATUS')).resolves.toEqual({
+      status: 'PENDING',
+      refundId: 'REFUND_EMPTY',
+    });
+  });
+
+  it('throws on a terminally failed refund so the admin claim can be retried', async () => {
+    const { db } = fakeDb();
+    const fetchImpl = stubPayPalFetch((url) => {
+      if (url.endsWith('/v2/checkout/orders/ORDER_FAILED')) {
+        return jsonResponse({
+          purchase_units: [{ payments: { captures: [{ id: 'CAPTURE_FAILED', status: 'COMPLETED' }] } }],
+        });
+      }
+      if (url.endsWith('/v2/payments/captures/CAPTURE_FAILED/refund')) {
+        return jsonResponse({ id: 'REFUND_FAILED', status: 'FAILED' }, 201);
+      }
+      return undefined;
+    });
+    const provider = createPayPalProvider({
+      db, clientId: 'cid-refund-failed', clientSecret: 'csec', webhookId: 'wh',
+      mode: 'sandbox', fetchImpl,
+    });
+    await expect(provider.refundWithStatus!('ORDER_FAILED')).rejects.toThrow(/FAILED/);
   });
 
   it('maps capture id to order id via related_ids or links[rel=up], and 404 to null', async () => {

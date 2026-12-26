@@ -8,6 +8,7 @@ import {
   getReservationStatusSnapshot,
 } from '../../../../features/orders/reservations.ts';
 import { purgeStockProductCache } from '../../../../features/cache/purge.ts';
+import { syncPayPalPendingByPublicId } from '../../../../features/payments/paypal/reconcile.ts';
 
 export const prerender = false;
 
@@ -34,11 +35,16 @@ export const GET: APIRoute = async ({ params, request }) => {
   const access = await resolveAccessToken(env.DB, token);
   if (!access) return new Response(JSON.stringify({ error: 'Not found' }), { status: 404, headers });
 
-  const order = await getOrderByPublicId(env.DB, access.order_public_id);
+  const requestUrl = new URL(request.url);
+  let order = await getOrderByPublicId(env.DB, access.order_public_id);
+  if (!order) {
+    // Synchronous PayPal settlement channel (webhook may be delayed/lost).
+    await syncPayPalPendingByPublicId(access.order_public_id, requestUrl.origin);
+    order = await getOrderByPublicId(env.DB, access.order_public_id);
+  }
   if (order) {
     const items = await listOrderItems(env.DB, order.id);
     const fullyRefunded = order.refunded_cents >= order.amount_total_cents;
-    const requestUrl = new URL(request.url);
     const orderBase = `${requestUrl.origin}${requestUrl.pathname.replace(/\/status$/, '')}`;
     return new Response(
       JSON.stringify({

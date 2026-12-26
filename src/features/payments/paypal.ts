@@ -1,7 +1,7 @@
 /**
- * PayPal adapter foundation: base-URL selection, OAuth token probe and the typed
- * webhook error shared with the webhook route, plus the B2 runtime provider.
- * Webhook verification / settlement state machine lands in B3.
+ * PayPal adapter: base-URL selection, OAuth token probe, typed webhook error,
+ * Orders v2 + Payments v2 runtime provider, webhook verification / settlement
+ * (B3) and the shared API client used by reconciliation.
  */
 import type { D1Database } from '@cloudflare/workers-types';
 import type {
@@ -12,9 +12,30 @@ import type {
 } from './provider';
 import type { Locale } from '../../i18n/config';
 import { minorUnitsPerMajor } from '../../money';
-import { createPendingPayment } from './lightning/pending';
+import { createPendingPayment, getPendingByHash, type PendingPayment } from './lightning/pending';
+import { pendingToPaidOrder } from './lightning/pending';
+import type { PaidOrderInput } from '../orders/db';
+import { openRefundReview } from '../refunds/db.ts';
 import { getSetting } from '../settings/db';
 import { taxSnapshot, totalWithTax } from './tax';
+import {
+  PayPalWebhookError,
+  captureFromOrder,
+  captureIdFromRefund,
+  cumulativeRefundFromOrder,
+  isCaptureFullyRefundedError,
+  isOrderAlreadyCapturedError,
+  isTransientPayPalStatus,
+  lastPathSegment,
+  orderIdFromResource,
+  parsePayPalEvent,
+  payPalMoneyToCents,
+  relHref,
+  type PayPalEvent,
+  type PayPalLink,
+} from './paypal/webhook';
+
+export { PayPalWebhookError, type PayPalWebhookErrorKind } from './paypal/webhook';
 
 export type PayPalMode = 'sandbox' | 'live';
 
@@ -89,23 +110,6 @@ export async function probePayPalOAuth(
       ok: false,
       reason: `Could not reach PayPal: ${(err as Error).message}`,
     };
-  }
-}
-
-export type PayPalWebhookErrorKind = 'signature' | 'transient';
-
-/**
- * Typed webhook failure. The webhook route maps `signature` → 400 and
- * `transient` → 5xx so PayPal retries transient failures without confusing them
- * with forged/config-error requests.
- */
-export class PayPalWebhookError extends Error {
-  readonly kind: PayPalWebhookErrorKind;
-
-  constructor(kind: PayPalWebhookErrorKind, message: string) {
-    super(message);
-    this.name = 'PayPalWebhookError';
-    this.kind = kind;
   }
 }
 
@@ -239,38 +243,276 @@ async function paypalApi(deps: PayPalRequestDeps): Promise<Response> {
   return res;
 }
 
-interface PayPalLink {
-  rel: string;
-  href: string;
-}
-
 function approvalUrl(links: PayPalLink[] | undefined): string | null {
-  const rels = ['approve', 'payer-action'];
-  for (const rel of rels) {
-    const link = links?.find((l) => l.rel === rel && typeof l.href === 'string');
-    if (link) return link.href;
+  return relHref(links, 'approve') ?? relHref(links, 'payer-action');
+}
+
+function refundableCaptureId(order: any): string | null {
+  const capture = captureFromOrder(order);
+  return capture?.id && (capture.status === 'COMPLETED' || capture.status === 'PARTIALLY_REFUNDED')
+    ? capture.id
+    : null;
+}
+
+/** Thin typed wrapper over the PayPal REST API, shared by provider + reconciliation. */
+export interface PayPalApiClient {
+  readonly webhookId: string;
+  getOrder(orderId: string): Promise<Response>;
+  createOrder(body: unknown, requestId: string): Promise<Response>;
+  captureOrder(orderId: string, requestId: string): Promise<Response>;
+  getCapture(captureId: string): Promise<Response>;
+  refundCapture(captureId: string): Promise<Response>;
+  verifyWebhookSignature(headers: Headers, event: PayPalEvent): Promise<Response>;
+}
+
+export interface PayPalApiClientOptions {
+  clientId: string;
+  clientSecret: string;
+  webhookId: string;
+  mode: PayPalMode;
+  /** Unit-test injection only. */
+  fetchImpl?: typeof fetch;
+  /** Sandbox-only API base override (live ignores it). */
+  baseUrlOverride?: string | null;
+}
+
+export function createPayPalApiClient(opts: PayPalApiClientOptions): PayPalApiClient {
+  const base = paypalApiBaseUrl(opts.mode, opts.baseUrlOverride);
+  const oauth: PayPalOAuthDeps = {
+    base,
+    mode: opts.mode,
+    clientId: opts.clientId,
+    clientSecret: opts.clientSecret,
+    fetchImpl: opts.fetchImpl ?? ((input, init) => fetch(input, init)),
+  };
+  const call = (path: string, init?: RequestInit) => paypalApi({ ...oauth, path, init });
+  const enc = (id: string) => encodeURIComponent(id);
+
+  return {
+    webhookId: opts.webhookId,
+    getOrder: (orderId) => call(`/v2/checkout/orders/${enc(orderId)}`),
+    createOrder: (body, requestId) =>
+      call('/v2/checkout/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'PayPal-Request-Id': requestId },
+        body: JSON.stringify(body),
+      }),
+    captureOrder: (orderId, requestId) =>
+      call(`/v2/checkout/orders/${enc(orderId)}/capture`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'PayPal-Request-Id': requestId },
+        body: '{}',
+      }),
+    getCapture: (captureId) => call(`/v2/payments/captures/${enc(captureId)}`),
+    refundCapture: (captureId) =>
+      call(`/v2/payments/captures/${enc(captureId)}/refund`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}', // B0: omits amount → refunds remaining balance, never over-refunds
+      }),
+    verifyWebhookSignature: (headers, event) =>
+      call('/v1/notifications/verify-webhook-signature', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          auth_algo: headers.get('paypal-auth-algo'),
+          cert_url: headers.get('paypal-cert-url'),
+          transmission_id: headers.get('paypal-transmission-id'),
+          transmission_sig: headers.get('paypal-transmission-sig'),
+          transmission_time: headers.get('paypal-transmission-time'),
+          webhook_id: opts.webhookId,
+          webhook_event: event,
+        }),
+      }),
+  };
+}
+
+/**
+ * The single settlement gate for all three PayPal paths (APPROVED capture,
+ * CAPTURE.COMPLETED webhook, cron/status reconciliation). Validates amount and
+ * currency against the pending snapshot before an order can be written, and
+ * carries the payer email fallback for digital-only orders.
+ */
+export async function settlePayPalPending(
+  pending: PendingPayment,
+  captureId: string,
+  capturedAmountCents: number,
+  currency: string,
+  fallbackEmail?: string | null,
+): Promise<{ order: PaidOrderInput; settlePendingPaymentId: string } | null> {
+  if (pending.backend !== 'paypal') {
+    throw new PayPalWebhookError('transient', `Pending payment ${pending.payment_hash} is not PayPal.`);
   }
-  return null;
-}
-
-function captureIdFromOrder(order: any): string | null {
-  const captures = order?.purchase_units?.[0]?.payments?.captures;
-  if (!Array.isArray(captures)) return null;
-  const capture = captures.find(
-    (c: any) => c?.id && (c.status === 'COMPLETED' || c.status === 'PARTIALLY_REFUNDED'),
-  );
-  return capture?.id ?? null;
-}
-
-function orderIdFromCaptureUrl(url: string | undefined): string | null {
-  if (!url) return null;
-  try {
-    const path = new URL(url).pathname;
-    const id = path.split('/').filter(Boolean).pop();
-    return id || null;
-  } catch {
+  if (pending.currency.toUpperCase() !== currency.toUpperCase() || pending.amount_total_cents !== capturedAmountCents) {
+    console.error(
+      JSON.stringify({
+        event: 'paypal_capture_mismatch',
+        order_id: pending.payment_hash,
+        expected_cents: pending.amount_total_cents,
+        expected_currency: pending.currency,
+        captured_cents: capturedAmountCents,
+        captured_currency: currency,
+        capture_id: captureId,
+      }),
+    );
+    // Money arrived, but it does not match the server-side snapshot. Never write
+    // an order from contradictory amounts, and never ask PayPal to keep retrying
+    // a permanent mismatch: callers protect the reservation and answer 200.
     return null;
   }
+  const order = pendingToPaidOrder(pending);
+  return {
+    order: {
+      ...order,
+      email: order.email ?? fallbackEmail ?? null,
+      providerPaymentId: captureId,
+    },
+    settlePendingPaymentId: pending.payment_hash,
+  };
+}
+
+/** Settle a verified capture, or hold its reservation for manual reconciliation. */
+async function settlePayPalWebhookResult(
+  type: string,
+  pending: PendingPayment,
+  captureId: string,
+  capturedAmountCents: number,
+  currency: string,
+  fallbackEmail?: string | null,
+): Promise<WebhookResult> {
+  const settled = await settlePayPalPending(
+    pending,
+    captureId,
+    capturedAmountCents,
+    currency,
+    fallbackEmail,
+  );
+  return settled
+    ? { ...settled, type }
+    : { type, pendingReservationId: pending.public_id };
+}
+
+const VERIFY_HEADERS = [
+  'paypal-transmission-id',
+  'paypal-transmission-sig',
+  'paypal-transmission-time',
+  'paypal-cert-url',
+  'paypal-auth-algo',
+] as const;
+
+/** Verify the remote PayPal signature; SUCCESS / FAILURE / transient are distinct. */
+async function verifyPayPalWebhookSignature(
+  api: PayPalApiClient,
+  headers: Headers,
+  event: PayPalEvent,
+): Promise<void> {
+  for (const name of VERIFY_HEADERS) {
+    if (!headers.get(name)) {
+      throw new PayPalWebhookError('signature', `Missing PayPal webhook header ${name}.`);
+    }
+  }
+  let res: Response;
+  try {
+    res = await api.verifyWebhookSignature(headers, event);
+  } catch (err) {
+    throw new PayPalWebhookError('transient', `PayPal verify API unreachable: ${(err as Error).message}`);
+  }
+  if (isTransientPayPalStatus(res.status)) {
+    throw new PayPalWebhookError('transient', `PayPal verify API returned HTTP ${res.status}.`);
+  }
+  const body = (await res.json().catch(() => null)) as { verification_status?: string } | null;
+  if (!res.ok) {
+    // e.g. 400 INVALID_REQUEST from a malformed webhook_id — config error, no retry.
+    throw new PayPalWebhookError('signature', `PayPal verify API rejected the request (HTTP ${res.status}).`);
+  }
+  if (body?.verification_status !== 'SUCCESS') {
+    if (body?.verification_status === 'FAILURE') {
+      throw new PayPalWebhookError('signature', 'PayPal webhook signature verification FAILED.');
+    }
+    throw new PayPalWebhookError('transient', 'PayPal webhook verification returned an unexpected status.');
+  }
+}
+
+async function getPayPalPendingForOrder(db: D1Database, orderId: string | null): Promise<PendingPayment | null> {
+  if (!orderId) return null;
+  return getPendingByHash(db, orderId);
+}
+
+/** Look up a pending row by order id resolved from a capture/refund resource. */
+async function pendingFromResource(db: D1Database, resource: any): Promise<PendingPayment | null> {
+  return getPayPalPendingForOrder(db, orderIdFromResource(resource));
+}
+
+/** Capture an APPROVED PayPal order (idempotent via PayPal-Request-Id = order id). */
+async function captureApprovedOrder(
+  api: PayPalApiClient,
+  orderId: string,
+  pending: PendingPayment,
+  emailFallback?: string | null,
+): Promise<WebhookResult> {
+  let res: Response;
+  try {
+    res = await api.captureOrder(orderId, orderId);
+  } catch (err) {
+    // Capture may have reached PayPal before the network error; let PayPal retry.
+    throw new PayPalWebhookError('transient', `PayPal capture failed: ${(err as Error).message}`);
+  }
+  const body = (await res.json().catch(() => null)) as any;
+  if (isOrderAlreadyCapturedError(res.status, body)) {
+    // Out-of-order APPROVED after CAPTURE.COMPLETED: read the order to confirm the
+    // capture state instead of double-charging.
+    const orderRes = await api.getOrder(orderId);
+    if (!orderRes.ok) {
+      throw new PayPalWebhookError('transient', `Could not re-read PayPal order ${orderId} after already-captured.`);
+    }
+    const order = await orderRes.json();
+    const capture = captureFromOrder(order);
+    if (capture?.status === 'COMPLETED' || capture?.status === 'PARTIALLY_REFUNDED') {
+      const money = payPalMoneyToCents(capture.amount);
+      if (!money) throw new PayPalWebhookError('transient', 'Captured PayPal amount missing.');
+      return settlePayPalWebhookResult(
+        'CHECKOUT.ORDER.APPROVED',
+        pending,
+        capture.id,
+        money.cents,
+        money.currency,
+        emailFallback,
+      );
+    }
+    return { type: 'CHECKOUT.ORDER.APPROVED', pendingReservationId: pending.public_id };
+  }
+  if (isTransientPayPalStatus(res.status)) {
+    throw new PayPalWebhookError('transient', `PayPal capture returned HTTP ${res.status}; retry.`);
+  }
+  if (!res.ok) {
+    // Permanent refusal (card declined / denied): release the hold, never retry forever.
+    console.error(JSON.stringify({ event: 'paypal_capture_rejected', order_id: orderId, status: res.status, body }));
+    return { type: 'CHECKOUT.ORDER.APPROVED', releaseReservationId: pending.public_id };
+  }
+  // Capture returns an Order; its id is not the capture id used for refunds.
+  const capture = captureFromOrder(body) ?? (body?.amount && typeof body.id === 'string' ? body : null);
+  const status = capture?.status ?? body?.status;
+  const captureMoney = payPalMoneyToCents(capture?.amount);
+  if (!captureMoney) {
+    throw new PayPalWebhookError('transient', 'PayPal capture response has no amount.');
+  }
+  if (status === 'COMPLETED' || status === 'PARTIALLY_REFUNDED') {
+    if (!capture || typeof capture.id !== 'string') {
+      throw new PayPalWebhookError('transient', 'PayPal capture response has no capture object.');
+    }
+    return settlePayPalWebhookResult(
+      'CHECKOUT.ORDER.APPROVED',
+      pending,
+      capture.id,
+      captureMoney.cents,
+      captureMoney.currency,
+      emailFallback,
+    );
+  }
+  if (status === 'PENDING') {
+    return { type: 'CHECKOUT.ORDER.APPROVED', pendingReservationId: pending.public_id };
+  }
+  return { type: 'CHECKOUT.ORDER.APPROVED', releaseReservationId: pending.public_id };
 }
 
 export interface CreatePayPalProviderOptions {
@@ -286,15 +528,33 @@ export interface CreatePayPalProviderOptions {
 }
 
 export function createPayPalProvider(opts: CreatePayPalProviderOptions): PaymentProvider {
-  const base = paypalApiBaseUrl(opts.mode, opts.baseUrlOverride);
-  const oauth: PayPalOAuthDeps = {
-    base,
-    mode: opts.mode,
-    clientId: opts.clientId,
-    clientSecret: opts.clientSecret,
-    fetchImpl: opts.fetchImpl ?? ((input, init) => fetch(input, init)),
+  const api = createPayPalApiClient(opts);
+
+  const refundWithStatus = async (orderId: string): Promise<{ status: string; refundId?: string | null }> => {
+    const orderRes = await api.getOrder(orderId);
+    if (!orderRes.ok) {
+      throw new Error(`PayPal order lookup for refund failed: HTTP ${orderRes.status}`);
+    }
+    const captureId = refundableCaptureId(await orderRes.json());
+    if (!captureId) {
+      throw new Error(`PayPal order ${orderId} has no refundable capture`);
+    }
+    const refundRes = await api.refundCapture(captureId);
+    const body = (await refundRes.json().catch(() => null)) as { id?: string; status?: string } | null;
+    if (!refundRes.ok) {
+      if (isCaptureFullyRefundedError(refundRes.status, body)) {
+        throw new Error(`PayPal capture ${captureId} is already fully refunded.`);
+      }
+      throw new Error(`PayPal refund failed: HTTP ${refundRes.status} ${await refundRes.text()}`);
+    }
+    const status = body?.status ?? 'PENDING';
+    if (status === 'FAILED' || status === 'CANCELLED') {
+      // Let the admin catch mark its claim failed; a later retry may reuse it.
+      throw new Error(`PayPal refund ${captureId} is ${status}.`);
+    }
+    // An empty/non-status success response is not proof that money settled.
+    return { status, refundId: body?.id ?? null };
   };
-  const call = (path: string, init?: RequestInit) => paypalApi({ ...oauth, path, init });
 
   return {
     async createCheckout(params: CreateCheckoutParams): Promise<CheckoutResult> {
@@ -334,13 +594,8 @@ export function createPayPalProvider(opts: CreatePayPalProviderOptions): Payment
         unit_amount: money(l.amountCents),
       }));
 
-      const res = await call('/v2/checkout/orders', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'PayPal-Request-Id': publicId,
-        },
-        body: JSON.stringify({
+      const res = await api.createOrder(
+        {
           intent: 'CAPTURE',
           purchase_units: [
             {
@@ -358,8 +613,9 @@ export function createPayPalProvider(opts: CreatePayPalProviderOptions): Payment
             cancel_url: params.cancelUrl,
             locale: (params.locale && PAYPAL_LOCALES[params.locale]) || PAYPAL_LOCALES.en,
           },
-        }),
-      });
+        },
+        publicId,
+      );
 
       if (!res.ok) {
         throw new Error(`PayPal order creation failed: HTTP ${res.status} ${await res.text()}`);
@@ -400,51 +656,174 @@ export function createPayPalProvider(opts: CreatePayPalProviderOptions): Payment
       return { url };
     },
 
-    async verifyWebhook(_payload: string, _headers: Headers): Promise<WebhookResult> {
-      throw new PayPalWebhookError('transient', 'PayPal webhook verification lands in B3.');
+    async verifyWebhook(payload: string, headers: Headers): Promise<WebhookResult> {
+      const event = parsePayPalEvent(payload);
+      await verifyPayPalWebhookSignature(api, headers, event);
+      const resource = event.resource ?? {};
+      const type = event.event_type;
+
+      if (type === 'CHECKOUT.ORDER.APPROVED') {
+        const orderId = typeof resource.id === 'string' ? resource.id : orderIdFromResource(resource);
+        if (!orderId) {
+          throw new PayPalWebhookError('transient', 'APPROVED event has no PayPal order id.');
+        }
+        // Never capture without a local snapshot — capture is irreversible.
+        const pending = await getPayPalPendingForOrder(opts.db, orderId);
+        if (!pending) {
+          console.error(JSON.stringify({ event: 'paypal_missing_snapshot', order_id: orderId, event_id: event.id }));
+          throw new PayPalWebhookError('transient', `Missing PayPal pending snapshot for ${orderId}; refusing to capture.`);
+        }
+        const result = await captureApprovedOrder(
+          api,
+          orderId,
+          pending,
+          resource.payer?.email_address ?? null,
+        );
+        return { ...result, type };
+      }
+
+      if (type === 'PAYMENT.CAPTURE.COMPLETED') {
+        if (typeof resource.id !== 'string' || !resource.id) {
+          throw new PayPalWebhookError('transient', 'CAPTURE.COMPLETED event has no capture id.');
+        }
+        const orderId = orderIdFromResource(resource);
+        const pending = await getPayPalPendingForOrder(opts.db, orderId);
+        if (!pending) {
+          console.error(JSON.stringify({ event: 'paypal_missing_snapshot', order_id: orderId, event_id: event.id }));
+          throw new PayPalWebhookError('transient', `Missing PayPal pending snapshot for capture event ${event.id}.`);
+        }
+        const money = payPalMoneyToCents(resource.amount);
+        if (!money) {
+          throw new PayPalWebhookError('transient', 'CAPTURE.COMPLETED event has no amount.');
+        }
+        // Digital-only carts have no selectedShipping email; the capture does not
+        // carry payer.email_address in B0 fixtures, so read the capture once.
+        let fallbackEmail: string | null = null;
+        if (!pending.email && resource.id) {
+          const captureRes = await api.getCapture(resource.id);
+          if (captureRes.ok) {
+            fallbackEmail = ((await captureRes.json()) as any)?.payer?.email_address ?? null;
+          }
+        }
+        return settlePayPalWebhookResult(
+          type,
+          pending,
+          resource.id,
+          money.cents,
+          money.currency,
+          fallbackEmail,
+        );
+      }
+
+      if (type === 'PAYMENT.CAPTURE.PENDING') {
+        const pending = await pendingFromResource(opts.db, resource);
+        return { type, ...(pending ? { pendingReservationId: pending.public_id } : {}) };
+      }
+
+      if (
+        type === 'PAYMENT.CAPTURE.DENIED' ||
+        type === 'PAYMENT.CAPTURE.DECLINED' ||
+        type === 'CHECKOUT.PAYMENT-APPROVAL.REVERSED'
+      ) {
+        const pending = await pendingFromResource(opts.db, resource);
+        return { type, ...(pending ? { releaseReservationId: pending.public_id } : {}) };
+      }
+
+      if (type === 'PAYMENT.CAPTURE.REFUNDED') {
+        const captureId = captureIdFromRefund(resource);
+        if (!captureId) {
+          throw new PayPalWebhookError('transient', 'REFUNDED event has no capture id in links[rel=up].');
+        }
+        // B0: seller_payable_breakdown.total_refunded_amount is the ABSOLUTE
+        // cumulative total, and consecutive refund events may both carry the
+        // final value — never use resource.amount (single-refund delta) as total.
+        const cumulative = payPalMoneyToCents(
+          resource.seller_payable_breakdown?.total_refunded_amount,
+        );
+        if (!cumulative) {
+          // Fallback: GET order → sum purchase_units[].payments.refunds[].amount
+          // (B0 confirmed reliable; GET capture does NOT include refunds).
+          const orderId = resource.supplementary_data?.related_ids?.order_id
+            ?? (await (async () => {
+              const captureRes = await api.getCapture(captureId);
+              return captureRes.ok ? orderIdFromResource(await captureRes.json()) : null;
+            })());
+          if (!orderId) {
+            throw new PayPalWebhookError('transient', 'REFUNDED event has no total_refunded_amount or order id.');
+          }
+          const orderRes = await api.getOrder(orderId);
+          if (!orderRes.ok) {
+            throw new PayPalWebhookError('transient', `Could not read PayPal order ${orderId} for refund total.`);
+          }
+          const summed = cumulativeRefundFromOrder(await orderRes.json());
+          if (!summed) {
+            throw new PayPalWebhookError('transient', 'No refunds on PayPal order for cumulative total.');
+          }
+          return {
+            type,
+            refundSync: {
+              eventId: event.id,
+              providerPaymentId: captureId,
+              cumulativeRefundedCents: summed.cents,
+              currency: summed.currency,
+            },
+          };
+        }
+        return {
+          type,
+          refundSync: {
+            eventId: event.id,
+            providerPaymentId: captureId,
+            cumulativeRefundedCents: cumulative.cents,
+            currency: cumulative.currency,
+          },
+        };
+      }
+
+      if (type === 'PAYMENT.CAPTURE.REVERSED') {
+        // v1: no automatic accounting change, but a searchable review signal
+        // (structured log + refund_review_reason when we can correlate the order).
+        const captureId = resource.id ?? null;
+        const orderId = orderIdFromResource(resource);
+        console.error(
+          JSON.stringify({
+            event: 'paypal_capture_reversed',
+            event_id: event.id,
+            capture_id: captureId,
+            order_id: orderId,
+            amount: resource.amount ?? null,
+          }),
+        );
+        if (captureId) {
+          const order = await opts.db
+            .prepare('SELECT id FROM orders WHERE provider_payment_id = ?')
+            .bind(captureId)
+            .first<{ id: number }>();
+          if (order) await openRefundReview(opts.db, order.id, 'paypal_capture_reversed');
+        }
+        return { type };
+      }
+
+      return { type };
     },
 
-    async refund(orderId: string): Promise<void> {
-      const orderRes = await call(`/v2/checkout/orders/${encodeURIComponent(orderId)}`);
-      if (!orderRes.ok) {
-        throw new Error(`PayPal order lookup for refund failed: HTTP ${orderRes.status}`);
-      }
-      const order = await orderRes.json();
-      const captureId = captureIdFromOrder(order);
-      if (!captureId) {
-        throw new Error(`PayPal order ${orderId} has no refundable capture`);
-      }
+    refundWithStatus,
 
-      // B0 verified: omitting amount refunds the remaining balance (a partially
-      // refunded capture is never over-refunded).
-      const refundRes = await call(`/v2/payments/captures/${encodeURIComponent(captureId)}/refund`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: '{}',
-      });
-      if (!refundRes.ok) {
-        throw new Error(`PayPal refund failed: HTTP ${refundRes.status} ${await refundRes.text()}`);
-      }
-      const refund = (await refundRes.json().catch(() => null)) as { status?: string } | null;
-      if (refund?.status && refund.status !== 'COMPLETED') {
-        throw new Error(`PayPal refund ${captureId} is ${refund.status}; sync later`);
+    async refund(orderId: string): Promise<void> {
+      const outcome = await refundWithStatus(orderId);
+      if (outcome.status && outcome.status !== 'COMPLETED') {
+        throw new Error(`PayPal refund is ${outcome.status}; sync later`);
       }
     },
 
     async findSessionIdForPayment(captureId: string): Promise<string | null> {
-      const res = await call(`/v2/payments/captures/${encodeURIComponent(captureId)}`);
+      const res = await api.getCapture(captureId);
       if (res.status === 404) return null;
       if (!res.ok) {
         throw new Error(`PayPal capture lookup failed: HTTP ${res.status}`);
       }
       const capture = (await res.json()) as any;
-      const orderId = capture?.supplementary_data?.related_ids?.order_id;
-      if (typeof orderId === 'string' && orderId) return orderId;
-
-      const upLink = (capture?.links as PayPalLink[] | undefined)?.find(
-        (l) => l.rel === 'up' && typeof l.href === 'string',
-      );
-      return orderIdFromCaptureUrl(upLink?.href);
+      return orderIdFromResource(capture) ?? lastPathSegment(relHref(capture?.links, 'up'));
     },
   };
 }

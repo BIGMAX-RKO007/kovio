@@ -151,6 +151,15 @@ export interface PaymentProvider {
    */
   refund?(providerSessionId: string): Promise<void>;
   /**
+   * Optional richer refund for rails whose refund settles asynchronously: the
+   * caller persists a pending ledger row BEFORE invoking this, then advances it
+   * according to `status` (COMPLETED vs PENDING) instead of assuming success.
+   */
+  refundWithStatus?(providerSessionId: string): Promise<{
+    status: string;
+    refundId?: string | null;
+  }>;
+  /**
    * Find the checkout session that produced a payment, so an order stored only
    * by session id can be correlated to a refund event that names the payment.
    *

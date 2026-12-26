@@ -3,6 +3,9 @@ import { Miniflare } from 'miniflare';
 import {
   recordExternalRefund,
   syncProviderRefund,
+  claimProviderApiRefund,
+  advanceProviderApiRefund,
+  failProviderApiRefund,
   voidRecordedRefund,
   listRefunds,
   reversedRefundIds,
@@ -719,6 +722,183 @@ try {
     );
     assert.ok(queued);
     assert.equal(queued.order_id, null, 'no order → the banner offers Retry, not Dismiss');
+  });
+
+  console.log('PayPal provider API refund claims');
+
+  await check('a claimed provider refund advances exactly once', async () => {
+    const id = await newOrder({ method: 'paypal' });
+    const key = 'paypal:admin:advance-once';
+    const claimed = await claimProviderApiRefund(db, {
+      orderId: id,
+      amountCents: 10000,
+      provider: 'paypal',
+      idempotencyKey: key,
+    });
+    assert.equal(claimed.ok, true);
+    assert.equal(claimed.refund.status, 'pending');
+
+    const advanced = await advanceProviderApiRefund(db, {
+      refundId: claimed.refund.id,
+      idempotencyKey: key,
+      cumulativeRefundedCents: 10000,
+      providerRefundId: 'REFUND_ONCE',
+    });
+    assert.equal(advanced.ok, true);
+    assert.equal(advanced.advanced, true);
+    assert.equal(advanced.refund.status, 'succeeded');
+    assert.equal((await totals(id)).p, 10000);
+    assert.equal((await totals(id)).status, 'refunded');
+
+    const replay = await advanceProviderApiRefund(db, {
+      refundId: claimed.refund.id,
+      idempotencyKey: key,
+      cumulativeRefundedCents: 10000,
+      providerRefundId: 'REFUND_ONCE',
+    });
+    assert.equal(replay.advanced, false);
+    assert.equal((await listRefunds(db, id)).length, 1);
+  });
+
+  await check('a webhook that wins the race cancels the admin claim without double counting', async () => {
+    const id = await newOrder({ method: 'paypal' });
+    const key = 'paypal:admin:webhook-race';
+    const claimed = await claimProviderApiRefund(db, {
+      orderId: id,
+      amountCents: 10000,
+      provider: 'paypal',
+      idempotencyKey: key,
+    });
+    assert.equal(claimed.ok, true);
+
+    const webhook = await syncProviderRefund(db, {
+      orderId: id,
+      cumulativeRefundedCents: 10000,
+      provider: 'paypal',
+      idempotencyKey: 'paypal:event:webhook-race',
+      providerEventId: 'EVENT_WEBHOOK_RACE',
+    });
+    assert.equal(webhook.advanced, true);
+    const claimAfterWebhook = await db
+      .prepare('SELECT status FROM refunds WHERE id = ?')
+      .bind(claimed.refund.id)
+      .first();
+    assert.equal(
+      claimAfterWebhook.status,
+      'canceled',
+      'the webhook alone must close a claim left PENDING by the admin response',
+    );
+
+    const advanced = await advanceProviderApiRefund(db, {
+      refundId: claimed.refund.id,
+      idempotencyKey: key,
+      cumulativeRefundedCents: 10000,
+      providerRefundId: 'REFUND_ADMIN_RACE',
+    });
+    assert.equal(advanced.advanced, false, 'the admin claim must not advance or notify again');
+    assert.equal(advanced.refund, undefined);
+
+    const rows = await listRefunds(db, id);
+    assert.equal(rows.length, 2, 'the canceled claim remains as an audit row');
+    assert.equal(
+      rows.find((row) => row.kind === 'provider_api').status,
+      'canceled',
+      'the webhook closes both a racing COMPLETED claim and a claim left PENDING',
+    );
+    const succeededTotal = rows
+      .filter((row) => row.status === 'succeeded')
+      .reduce((sum, row) => sum + row.amount_cents, 0);
+    assert.equal(succeededTotal, 10000, 'successful ledger rows must equal the provider total');
+    assert.equal((await totals(id)).p, 10000);
+  });
+
+  await check('a partial provider sync does not cancel a remaining admin refund', async () => {
+    const id = await newOrder({ method: 'paypal' });
+    const key = 'paypal:admin:partial-race';
+    const claimed = await claimProviderApiRefund(db, {
+      orderId: id,
+      amountCents: 10000,
+      provider: 'paypal',
+      idempotencyKey: key,
+    });
+    assert.equal(claimed.ok, true);
+
+    const partial = await syncProviderRefund(db, {
+      orderId: id,
+      cumulativeRefundedCents: 2000,
+      provider: 'paypal',
+      idempotencyKey: 'paypal:event:partial-race-2000',
+      providerEventId: 'EVENT_PARTIAL_RACE_2000',
+    });
+    assert.equal(partial.advanced, true);
+    const afterPartial = await db
+      .prepare('SELECT status FROM refunds WHERE id = ?')
+      .bind(claimed.refund.id)
+      .first();
+    assert.equal(afterPartial.status, 'pending', 'a partial total has not covered the admin claim');
+
+    const advanced = await advanceProviderApiRefund(db, {
+      refundId: claimed.refund.id,
+      idempotencyKey: key,
+      cumulativeRefundedCents: 10000,
+      providerRefundId: 'REFUND_REMAINING_8000',
+    });
+    assert.equal(advanced.advanced, true);
+    assert.equal(advanced.refund.amount_cents, 8000, 'the claim records only the remaining delta');
+    assert.equal(advanced.refund.status, 'succeeded');
+
+    const rows = await listRefunds(db, id);
+    assert.equal(rows.length, 2);
+    const succeededTotal = rows
+      .filter((row) => row.status === 'succeeded')
+      .reduce((sum, row) => sum + row.amount_cents, 0);
+    assert.equal(succeededTotal, 10000);
+    assert.equal((await totals(id)).p, 10000);
+
+    const fullWebhookReplay = await syncProviderRefund(db, {
+      orderId: id,
+      cumulativeRefundedCents: 10000,
+      provider: 'paypal',
+      idempotencyKey: 'paypal:event:partial-race-full',
+      providerEventId: 'EVENT_PARTIAL_RACE_FULL',
+    });
+    assert.equal(fullWebhookReplay.advanced, false);
+    assert.equal((await listRefunds(db, id)).length, 2, 'a late full event adds no third ledger row');
+  });
+
+  await check('a failed claim can be retried with the same key, but a pending claim cannot', async () => {
+    const id = await newOrder({ method: 'paypal' });
+    const key = 'paypal:admin:retry-failed';
+    const input = {
+      orderId: id,
+      amountCents: 10000,
+      provider: 'paypal',
+      idempotencyKey: key,
+    };
+    const claimed = await claimProviderApiRefund(db, input);
+    assert.equal(claimed.ok, true);
+
+    const duplicate = await claimProviderApiRefund(db, input);
+    assert.equal(duplicate.ok, false);
+    assert.equal(duplicate.reason, 'duplicate');
+
+    await failProviderApiRefund(db, claimed.refund.id);
+    const failed = await db.prepare('SELECT status FROM refunds WHERE id = ?').bind(claimed.refund.id).first();
+    assert.equal(failed.status, 'failed');
+
+    const retry = await claimProviderApiRefund(db, input);
+    assert.equal(retry.ok, true, 'a failed attempt must be retryable');
+    assert.equal(retry.refund.id, claimed.refund.id, 'retry reuses the audit row and idempotency key');
+    assert.equal(retry.refund.status, 'pending');
+
+    const advanced = await advanceProviderApiRefund(db, {
+      refundId: retry.refund.id,
+      idempotencyKey: key,
+      cumulativeRefundedCents: 10000,
+      providerRefundId: 'REFUND_RETRY',
+    });
+    assert.equal(advanced.advanced, true);
+    assert.equal((await totals(id)).p, 10000);
   });
 
   console.log('invariants');

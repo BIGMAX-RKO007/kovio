@@ -4,6 +4,7 @@ import { sweepStaleNotifications } from './features/email/outbox';
 import { releaseExpiredReservations } from './features/orders/reservations';
 import { getSetting } from './features/settings/db';
 import { refreshCurrencyRates } from './features/currency/refresh';
+import { loadPayPalApiClient, reconcilePayPalPending } from './features/payments/paypal/reconcile';
 import { getConfig } from './config';
 
 /**
@@ -49,6 +50,16 @@ async function runScheduledSweeps(): Promise<void> {
     }
   } catch (err) {
     console.error('Scheduled notification sweep failed:', err);
+  }
+
+  // PayPal has no order-expiry webhook: reconcile in-flight orders (recent
+  // capture recovery + expired reservation release). Skips itself when no
+  // PayPal credentials are configured.
+  try {
+    const api = await loadPayPalApiClient();
+    if (api) await reconcilePayPalPending(db, api);
+  } catch (err) {
+    console.error('Scheduled PayPal reconciliation failed:', err);
   }
 
   // Fallback exchange rates for multi-currency display. Explicit per-currency
