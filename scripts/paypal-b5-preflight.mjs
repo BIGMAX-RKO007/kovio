@@ -68,7 +68,7 @@ const pendingRows = query(
   "SELECT status, COUNT(*) AS n FROM pending_payments WHERE backend = 'paypal' GROUP BY status",
 );
 const pendingByStatus = Object.fromEntries(pendingRows.map((r) => [r.status, Number(r.n)]));
-const pendingCount = Object.values(pendingByStatus).reduce((a, b) => a + b, 0);
+const pendingCount = pendingByStatus.pending ?? 0;
 const paypalOrders = query(
   "SELECT COUNT(*) AS n FROM orders WHERE payment_method = 'paypal'",
 )[0]?.n ?? 0;
