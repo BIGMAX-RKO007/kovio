@@ -47,6 +47,39 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 const results = [];
 const check = (id, cond, msg) => results.push({ id, ok: !!cond, message: cond ? '' : msg });
 
+// Local PayPal OAuth stub for the B1 probe-gated settings save. Runs in its own
+// process: the test drives every request with spawnSync, which would block an
+// in-process HTTP server. Only the token endpoint is implemented; everything
+// else 404s.
+const PAYPAL_CLIENT_ID = 'stub-paypal-client-id';
+const PAYPAL_CLIENT_SECRET = 'stub-paypal-client-secret-1234567890';
+const paypalStubPort = await freePort();
+const paypalStubScript = `
+const http = require('node:http');
+const cid = ${JSON.stringify(PAYPAL_CLIENT_ID)};
+const csec = ${JSON.stringify(PAYPAL_CLIENT_SECRET)};
+http.createServer((req, res) => {
+  if (req.method === 'POST' && req.url === '/v1/oauth2/token') {
+    const expected = 'Basic ' + Buffer.from(cid + ':' + csec).toString('base64');
+    if (req.headers.authorization === expected) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ access_token: 'stub-access-token', expires_in: 32400 }));
+    } else {
+      res.writeHead(401, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'invalid_client', error_description: 'Client Authentication failed' }));
+    }
+    return;
+  }
+  res.writeHead(404, { 'content-type': 'application/json' });
+  res.end(JSON.stringify({ error: 'not_found' }));
+}).listen(${paypalStubPort}, '127.0.0.1');
+`;
+const paypalStub = spawn(process.execPath, ['-e', paypalStubScript], { cwd: root, stdio: 'ignore' });
+for (let i = 0; i < 50; i++) {
+  try { await fetch(`http://127.0.0.1:${paypalStubPort}/healthz`); break; }
+  catch { await new Promise((r) => setTimeout(r, 100)); }
+}
+
 // ─── transport (curl subprocess, same as S1) ─────────────────────────────────
 let counter = 0;
 function curlReq(path, { method = 'GET', headers = {}, body } = {}) {
@@ -244,6 +277,55 @@ try {
     check('W-02 settings page masked', !page.text.includes(SENTINEL_SECRET), 'settings page rendered the plaintext secret');
   }
 
+  // ── B1 PayPal config: OAuth probe gates saving, no half-saved rail ──
+  {
+    const paypalKeys = ['paypal_client_id', 'paypal_client_secret', 'paypal_webhook_id'];
+    const encPaypal = () => query("SELECT key FROM settings WHERE key LIKE 'enc:paypal_%' ORDER BY key");
+    const modeRow = () => scalar("SELECT value FROM settings WHERE key = 'paypal_mode'", 'value');
+    // Sandbox mode only: point the probe at the local stub instead of PayPal.
+    d1(`INSERT INTO settings (key, value) VALUES ('paypal_api_base_url', 'http://127.0.0.1:${paypalStubPort}')
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
+
+    // Partial input is rejected before any write.
+    const partial = postForm('/admin/settings', {
+      _action: 'save_paypal', paypal_mode: 'sandbox',
+      'secret:paypal_client_id': PAYPAL_CLIENT_ID,
+    }, adminCookie);
+    check('B1 paypal partial rejected', partial.status === 200 && /Add the PayPal Client ID/.test(partial.text), `partial save -> ${partial.status}`);
+    check('B1 paypal partial not stored', encPaypal().length === 0 && modeRow() === null, `rows=${JSON.stringify(encPaypal())} mode=${modeRow()}`);
+
+    // Bad credentials: the probe fails and nothing is persisted.
+    const bad = postForm('/admin/settings', {
+      _action: 'save_paypal', paypal_mode: 'sandbox',
+      'secret:paypal_client_id': 'wrong-client-id',
+      'secret:paypal_client_secret': 'wrong-secret',
+      'secret:paypal_webhook_id': 'stub-webhook-id',
+    }, adminCookie);
+    check('B1 paypal probe failure shown', bad.status === 200 && /PayPal credentials check failed/.test(bad.text), `bad creds -> ${bad.status}`);
+    check('B1 paypal probe failure not persisted', encPaypal().length === 0 && modeRow() === null, `rows=${JSON.stringify(encPaypal())} mode=${modeRow()}`);
+
+    // Good credentials: probe passes and all three keys + mode persist.
+    const good = postForm('/admin/settings', {
+      _action: 'save_paypal', paypal_mode: 'sandbox',
+      'secret:paypal_client_id': PAYPAL_CLIENT_ID,
+      'secret:paypal_client_secret': PAYPAL_CLIENT_SECRET,
+      'secret:paypal_webhook_id': 'stub-webhook-id',
+    }, adminCookie);
+    check('B1 paypal save status', good.status === 303, `good save -> ${good.status}: ${good.text.slice(0, 160)}`);
+    const rows = encPaypal().map((r) => r.key);
+    check('B1 paypal secrets stored', paypalKeys.every((k) => rows.includes(`enc:${k}`)) && modeRow() === 'sandbox', `rows=${JSON.stringify(rows)} mode=${modeRow()}`);
+    const page = req('/admin/settings', { headers: { Cookie: adminCookie } });
+    check('B1 paypal page masked', page.text.includes('PayPal') && !page.text.includes(PAYPAL_CLIENT_SECRET) && !page.text.includes(PAYPAL_CLIENT_ID), 'settings page leaked PayPal credentials or lacks card');
+
+    // Clearing all three removes the stored keys again.
+    const cleared = postForm('/admin/settings', {
+      _action: 'save_paypal', paypal_mode: 'sandbox',
+      'clear:paypal_client_id': '1', 'clear:paypal_client_secret': '1', 'clear:paypal_webhook_id': '1',
+    }, adminCookie);
+    check('B1 paypal clear status', cleared.status === 303, `clear -> ${cleared.status}`);
+    check('B1 paypal cleared', encPaypal().length === 0, `rows=${JSON.stringify(encPaypal())}`);
+  }
+
   // ── cart cookie helper (public flows) ──
   const addToCart = () => {
     const res = postForm('/api/cart', { product_id: productId, qty: '1' }, null);
@@ -390,6 +472,7 @@ try {
   fatal = error;
 } finally {
   killWorker();
+  try { paypalStub.kill(); } catch {}
   if (workerLog) workerTail = tailLog(60);
   if (!keepState) { try { rmSync(stateDir, { recursive: true, force: true }); } catch {} }
   else console.log(`keeping state at ${stateDir}`);

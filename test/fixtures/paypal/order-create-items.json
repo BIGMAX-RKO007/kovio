@@ -1,0 +1,26 @@
+{
+  "id": "ORDER_ID_2",
+  "status": "CREATED",
+  "links": [
+    {
+      "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER_ID_2",
+      "rel": "self",
+      "method": "GET"
+    },
+    {
+      "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER_ID_2",
+      "rel": "approve",
+      "method": "GET"
+    },
+    {
+      "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER_ID_2",
+      "rel": "update",
+      "method": "PATCH"
+    },
+    {
+      "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER_ID_2/capture",
+      "rel": "capture",
+      "method": "POST"
+    }
+  ]
+}

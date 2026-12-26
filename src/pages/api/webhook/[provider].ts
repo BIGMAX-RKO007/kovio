@@ -7,10 +7,11 @@ import {
 } from '../../../features/payments';
 import { getStoreSettings } from '../../../features/settings/db';
 import { recordPaidWebhookOrder } from '../../../features/orders/recordWebhook';
+import { PayPalWebhookError } from '../../../features/payments/paypal';
 
 export const prerender = false;
 
-const METHODS: PaymentMethod[] = ['stripe', 'lightning', 'opennode'];
+const METHODS: PaymentMethod[] = ['stripe', 'lightning', 'opennode', 'paypal'];
 
 // Per-provider webhook: POST /api/webhook/<method>. Lets multiple rails run at
 // once — each posts to its OWN path, because a single endpoint can only verify
@@ -31,6 +32,10 @@ export const POST: APIRoute = async ({ request, params }) => {
     const provider = await getPaymentProvider(method);
     result = await provider.verifyWebhook(payload, request.headers);
   } catch (err) {
+    if (err instanceof PayPalWebhookError) {
+      const status = err.kind === 'signature' ? 400 : 502;
+      return new Response(`Webhook verification failed: ${err.message}`, { status });
+    }
     return new Response(`Webhook verification failed: ${(err as Error).message}`, { status: 400 });
   }
 

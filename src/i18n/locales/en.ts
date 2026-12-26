@@ -110,6 +110,7 @@ const messages = {
   "store.payment.card_label": "Card",
   "store.payment.lightning_label": "Lightning",
   "store.payment.bitcoin_label": "Bitcoin",
+  "store.payment.paypal_label": "PayPal",
   "store.payment.demo_order": "Place demo order",
   "store.payment.demo_note_submit": "No card is charged. Submitting places a real order tagged “demo” so you can see the full flow.",
   "store.payment.setup": "Set up",

@@ -20,7 +20,7 @@ describe('parseOrderFilters', () => {
   });
 
   it('drops values that are not on the whitelist', () => {
-    const f = parse('status=bogus&fulfillment=maybe&method=paypal&review=yes');
+    const f = parse('status=bogus&fulfillment=maybe&method=unknown&review=yes');
     expect(f).toEqual({ status: null, fulfillment: null, method: null, review: false });
   });
 
@@ -61,6 +61,12 @@ describe('orderFilterClause', () => {
     const { where } = orderFilterClause(parse('status=refunded'));
     // Without the > 0 guard, a $0 order satisfies refunded >= total.
     expect(where).toContain('refunded_cents > 0');
+  });
+
+  it('filters PayPal orders by an exact payment_method match', () => {
+    const { where, params } = orderFilterClause(parse('method=paypal'));
+    expect(where).toBe('WHERE payment_method = ?');
+    expect(params).toEqual(['paypal']);
   });
 
   it('treats a legacy NULL payment_method as Stripe', () => {

@@ -4,6 +4,7 @@ import { sweepStaleNotifications } from './features/email/outbox';
 import { releaseExpiredReservations } from './features/orders/reservations';
 import { getSetting } from './features/settings/db';
 import { refreshCurrencyRates } from './features/currency/refresh';
+import { loadPayPalApiClient, reconcilePayPalPending } from './features/payments/paypal/reconcile';
 import { getConfig } from './config';
 
 /**
@@ -14,7 +15,7 @@ import { getConfig } from './config';
  * wrangler `main` pointing here is what swaps it. See the Cloudflare adapter's
  * custom-entrypoint docs.)
  *
- * WHY a cron at all: every recurring job in minshop was previously driven by
+ * WHY a cron at all: every recurring job was previously driven by
  * incoming traffic — the notification sweep piggybacks on live settlements, and
  * expired inventory holds are released by the NEXT shopper's reservation. That
  * inverts the risk: the quieter the store, the longer a failed confirmation
@@ -49,6 +50,16 @@ async function runScheduledSweeps(): Promise<void> {
     }
   } catch (err) {
     console.error('Scheduled notification sweep failed:', err);
+  }
+
+  // PayPal has no order-expiry webhook: reconcile in-flight orders (recent
+  // capture recovery + expired reservation release). Skips itself when no
+  // PayPal credentials are configured.
+  try {
+    const api = await loadPayPalApiClient();
+    if (api) await reconcilePayPalPending(db, api);
+  } catch (err) {
+    console.error('Scheduled PayPal reconciliation failed:', err);
   }
 
   // Fallback exchange rates for multi-currency display. Explicit per-currency

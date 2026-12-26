@@ -21,12 +21,12 @@
 
 | # | 项 | 状态 |
 |---|---|---|
-| D0 | 现状盘点：`store_url` / Stripe endpoint / Turnstile 白名单 | 待办 |
-| D1 | 设置 `CANONICAL_ORIGIN` 并部署 | 待办 |
-| D2 | 复核 canonical / API / robots 三处收敛 | 待办 |
+| D0 | 现状盘点：`store_url` / Stripe endpoint / Turnstile 白名单 | **库内已读**（2026-12-12）：`store_url=https://kovioshop.fanxiao.workers.dev`；`turnstile_enabled`/`turnstile_site_key`/`payment_provider` 均无行 → Turnstile 未启用、默认轨走 config 缺省（stripe）。**待补**：Stripe endpoint URL + secret 末四位、Turnstile 控制台确认无 widget |
+| D1 | 设置 `CANONICAL_ORIGIN` 并部署 | **已备妥，未部署**：PR #42（main 73a9e8e）写入 `wrangler.jsonc` vars（fail-closed 注释）+ deploy smoke 改读 built config 的 `CANONICAL_ORIGIN`（缓存关闭时也不再跳过）；verify + CI 全绿。等部署指令 |
+| D2 | 复核 canonical / API / robots 三处收敛 | 待办（D1 部署后执行） |
 | D3 | 决定 `workers.dev` 去留，纠正 `store_url` | 待办 |
-| D4 | Stripe webhook endpoint 与签名密钥对齐 | 待办 |
-| D5 | Turnstile hostname 白名单 | 待办 |
+| D4 | Stripe webhook endpoint 与签名密钥对齐 | 待办（依赖 D0 的 Stripe 读数） |
+| D5 | Turnstile hostname 白名单 | **N/A**：库内未启用，按 D0 第 3 条规则跳过（控制台侧待用户瞄一眼最终确认） |
 | D6 | 真实小额单闭环（邮件链接域名） | 待办 |
 
 > 顺序理由：D0 只读、零风险，先拿事实；D1 一条配置解决 80% 的错位；D2 验证 D1；D3–D5 依赖 D0 的读数；D6 是最后的总验收。

@@ -1,24 +1,33 @@
-# Customizing your storefront
+# Customizing the Kovio storefront
 
-These files belong to your store. Upstream will not rewrite them, and you can
-change them without reading the payment, database, or caching code.
+This is Kovio's theme contract: what the store-owned template files control,
+what the application core owns, and the rules the contract tests enforce.
+
+These files belong to the store theme — in this repository `src/themes/kovio/`,
+selected by `theme.config.json`. Application code under `src/features/` and
+`src/pages/` will not rewrite them, and you can change them without reading the
+payment, database, or caching code.
 
 Everything here is compiled with the app at deploy time. There is no runtime
 theme engine and no code editor in Admin — you edit source, build, and deploy.
+
+The repository ships four themes: `kovio` (this store's active theme) plus the
+shipped designs `default`, `studio`, and `market` (see [Your theme, and the
+shipped ones](#your-theme-and-the-shipped-ones)).
 
 ## What you own
 
 | File | What it controls |
 | --- | --- |
-| `src/themes/<your-theme>/` | Your theme — templates and tokens. Created for you at setup. |
+| `src/themes/kovio/` | The store theme — templates and tokens. |
 | `src/styles/overrides.css` | Optional overrides applied after your theme's tokens. |
-| `src/themes/<your-theme>/Header.astro` | Logo, announcement bar, navigation, search, cart and account placement. |
-| `src/themes/<your-theme>/Footer.astro` | Footer navigation and store attribution. |
-| `src/themes/<your-theme>/ProductCard.astro` | Every product card — catalog, category, search, and the "You may also like" row. |
-| `src/themes/<your-theme>/Catalog.astro` | The catalog page at both `/` and `/products`: headings, category links, grid, empty state. |
-| `src/themes/<your-theme>/ProductDetail.astro` | The product page: gallery, details, purchase panel, and recommendations. |
-| `src/themes/<your-theme>/ContentPage.astro` | The frame around a merchant's Markdown page. |
-| `src/themes/<your-theme>/tokens.css` | Your theme's design tokens: the `@theme` block (colors, fonts, radii) plus the prose and container scales. |
+| `src/themes/kovio/Header.astro` | Logo, announcement bar, navigation, search, cart and account placement. |
+| `src/themes/kovio/Footer.astro` | Footer navigation and store attribution. |
+| `src/themes/kovio/ProductCard.astro` | Every product card — catalog, category, search, and the "You may also like" row. |
+| `src/themes/kovio/Catalog.astro` | The catalog page at both `/` and `/products`: headings, category links, grid, empty state. |
+| `src/themes/kovio/ProductDetail.astro` | The product page: gallery, details, purchase panel, and recommendations. |
+| `src/themes/kovio/ContentPage.astro` | The frame around a merchant's Markdown page. |
+| `src/themes/kovio/tokens.css` | Your theme's design tokens: the `@theme` block (colors, fonts, radii) plus the prose and container scales. |
 
 That is the whole store-owned surface.
 
@@ -30,7 +39,7 @@ controls listed below and change where they sit rather than what they emit.
 
 ## What you don't own
 
-`src/features/storefront/` is upstream: the presentation models your templates
+`src/features/storefront/` is application code: the presentation models your templates
 receive, and the controls they compose. `src/layouts/Layout.astro`,
 `src/styles/global.css`, and everything under `src/features/` and `src/pages/`
 are application code.
@@ -56,8 +65,8 @@ interface ProductCardModel {
 ```
 
 Every value arrives finished. Do not recompute prices, build image URLs from
-keys, or derive availability from a stock number — those are decided upstream,
-where the store's settings are known.
+keys, or derive availability from a stock number — those are decided by the
+application core, where the store's settings are known.
 
 A minimal card:
 
@@ -168,7 +177,7 @@ you want different wording.
 
 `ContentPage.astro` receives a title and `html` that is **already rendered from
 Markdown and sanitized**. Embed it; do not parse, escape, or transform it. The
-trusted-HTML boundary is upstream, and re-handling it here either double-escapes
+trusted-HTML boundary is in the application core, and re-handling it here either double-escapes
 a merchant's page or moves the XSS surface into an editable file.
 
 Two things are contract rather than design:
@@ -243,7 +252,7 @@ yours — "Primary", "Shop", "Main" all pass. An unlabelled `<nav>` does not.
 in the mobile disclosure, so navigation is reachable at every width with
 scripts blocked. That duplication is deliberate and asserted; if a design
 genuinely needs a single responsive navigation, that is a change to the control
-upstream, not a test to relax in your theme.
+in the application core, not a test to relax in your theme.
 
 ## Rules
 
@@ -258,7 +267,7 @@ upstream, not a test to relax in your theme.
 
 ## Styling
 
-Tokens live in your theme's `tokens.css` (`src/themes/<your-theme>/tokens.css`),
+Tokens live in your theme's `tokens.css` (`src/themes/kovio/tokens.css`),
 in a Tailwind v4 `@theme` block, and become utilities automatically —
 `--color-brand` gives you `bg-brand`, `text-brand`, and so on. Structure is
 expressed with Tailwind utilities in your own markup.
@@ -291,7 +300,7 @@ Admin is deliberately NOT part of any of this: it compiles its own stylesheet
 (`src/styles/admin.css`) with a frozen palette, so authenticated Admin pages
 look the same in every store, under any theme, including dark ones.
 
-Upstream controls keep the functional styling they need — state, accessibility,
+Shared controls keep the functional styling they need — state, accessibility,
 and layout classes stay inside them. Each accepts a root `class` you can merge.
 `StoreNav` takes two, `class` and `disclosureClass`, because it renders an
 inline row and a mobile disclosure at different breakpoints and one prop could
@@ -324,42 +333,37 @@ Then look at the result:
 npm run dev
 ```
 
-Check `/`, `/products`, a category, a search result, and a product page, at
-mobile and desktop widths. Try a long product name, a sold-out item, and an
-empty search — those are where card layouts break.
+Check `/ja`, `/ja/products`, a category, a search result, and a product page
+(unprefixed URLs 302 to the resolved locale), at mobile and desktop widths. Try
+a long product name, a sold-out item, and an empty search — those are where card
+layouts break.
 
 `npm run test:storefront-equivalence` is a different tool: it asserts your HTML
-matches the *default* design byte-for-byte. It exists for upstream extraction
+matches the *default* design byte-for-byte. It exists for template-extraction
 work. If you have customized anything, it is supposed to fail, and it is not
 part of `npm run verify`.
 
-## Your theme, and upstream's
+## Your theme, and the shipped ones
 
-`src/themes/default/` belongs to upstream and receives improvements. Your
-theme is a copy of it, created and selected when your store was scaffolded, and
-upstream never writes there.
-
-That separation is the point: edit your own theme and an upstream change to the
-default can never collide with your work. Editing `default/` directly gives that
-guarantee up.
-
-The same rule covers the other shipped designs, `studio/` and `market/`, and
-their ids are reserved along with `default` so upstream always has somewhere to
-put them.
+`src/themes/kovio/` is this store's theme — it is what you customize. The
+shipped designs `default/`, `studio/`, and `market/` are reference
+implementations maintained with the application core; their ids are reserved
+(`RESERVED_THEME_IDS` in `scripts/themes.mjs`). Edit `kovio/` and changes to the
+shipped designs can never collide with your work; editing a shipped design
+directly gives that guarantee up.
 
 ## Starting from Studio or Market
 
 The shipped designs are reference implementations, and they are also legitimate
-starting points. Copy one's CONTENTS into your own theme rather than selecting it
-directly — a store that selects `studio` is editing an upstream directory again,
-with all the collision it was scaffolded to avoid:
+starting points. Copy one's CONTENTS into a new theme rather than selecting it
+directly — a store that selects `studio` is editing a shipped directory again,
+with all the collision the split avoids:
 
 ```bash
-rm -rf src/themes/your-store
-cp -R src/themes/studio src/themes/your-store
+cp -R src/themes/studio src/themes/acme
 ```
 
-Leave `theme.config.json` naming `your-store`. Then run the gates:
+Leave `theme.config.json` naming `acme`. Then run the gates:
 
 ```bash
 npm run theme:check
@@ -375,7 +379,7 @@ copying one into your theme carries no license or attribution obligation.
 Which theme is active is one value:
 
 ```json
-{ "theme": "your-store" }
+{ "theme": "kovio" }
 ```
 
 in `theme.config.json`. Change it and rebuild to try another theme;

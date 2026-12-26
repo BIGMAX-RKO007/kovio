@@ -353,7 +353,7 @@ Per-country **fixed rates** configured in **Admin → Tax** (`tax_config` docume
 - **Inclusive**: listed prices already contain the tax (shown as its own line on order pages/emails, never added twice). **Added**: charged on top.
 - **One decision point** (`checkoutTaxIntent`): a cart-selected or fallback country is a quote hint, never a jurisdiction. Sessions **with a real destination** use the fixed rate; **digital-only** sessions keep the legacy Stripe Tax switch (billing-address based) on card rails and 0% on in-app rails.
 - **Stripe bridge**: a non-zero fixed rate creates/caches a Stripe **TaxRate** (cache keyed by test/live + rate + inclusive + key fingerprint; stale IDs rebuild once, then block) and disables `automatic_tax` + promotion codes for that session. The tax mode rides in session metadata and is restored at webhook settlement, so inclusive card orders never mis-store as extra tax. 0%/unconfigured = explicit 0% with Stripe Tax off; a switched-off document restores the legacy `tax_enabled` behavior; an unreadable document fails closed to 0% with an admin banner (never guessed).
-- Orders snapshot `tax_rate_bps` + `tax_inclusive` (migration 0044) so refunds, CSV exports, and emails describe the original amounts correctly after config changes. Acceptance evidence (sandbox T08b/T08c) lives in `todolist.md` §6.4.
+- Orders snapshot `tax_rate_bps` + `tax_inclusive` (migration 0044) so refunds, CSV exports, and emails describe the original amounts correctly after config changes. Acceptance evidence (sandbox T08b/T08c) lives in `docs/todolist.md` §6.4.
 
 ## Architecture
 
@@ -523,7 +523,7 @@ Kovio ships four selectable **themes** (`default`, `kovio` — production-active
 }
 ```
 
-These generate the `bg-brand` / `border-brand` / `text-accent` utilities used across the UI, so changing one value re-skins every button and link at once. (`src/styles/overrides.css` is a later, normally empty override layer applied after your theme's tokens.) There is no runtime templating or theme engine: the components are the template, and tokens are the knobs. The active theme is selected by `theme.config.json` + `npm run theme:sync` (the display gate baselines only the active theme). See [CUSTOMIZING.md](CUSTOMIZING.md) for the full store-owned surface and [AGENTS.md](AGENTS.md#customizing-a-cloned-shop) for the clone checklist.
+These generate the `bg-brand` / `border-brand` / `text-accent` utilities used across the UI, so changing one value re-skins every button and link at once. (`src/styles/overrides.css` is a later, normally empty override layer applied after your theme's tokens.) There is no runtime templating or theme engine: the components are the template, and tokens are the knobs. The active theme is selected by `theme.config.json` + `npm run theme:sync` (the display gate baselines only the active theme). See [docs/customizing.md](docs/customizing.md) for the full store-owned surface and [AGENTS.md](AGENTS.md#customizing-a-cloned-shop) for the clone checklist.
 
 ## Gotchas
 
@@ -724,9 +724,12 @@ Complete payment with the Stripe **test** card `4242 4242 4242 4242` (any future
 | [`docs/testing.md`](docs/testing.md) | Test entry point — current phase, command cheat-sheet, roles, evidence locations |
 | [`docs/test-plan.md`](docs/test-plan.md) | Backend/key-path test plan — five scripts (S1–S5), batches, assertions, release checklist |
 | [`docs/operations.md`](docs/operations.md) | Operations runbook — env/bindings, config layers, release flow, post-deploy smoke, rollback, migrations, incidents, release ledger |
-| [`todolist.md`](todolist.md) | Roadmap P0–P10, operations checklist §6 (keys → email/tax acceptance), display gate §7 |
-| [`UPDATE.md`](UPDATE.md) | Chronological changelog (every deployment recorded) |
-| `P6plan.md` / `P7plan.md` | Implementation plans + decision records for notifications/refunds and the tax module |
+| [`docs/todolist.md`](docs/todolist.md) | Roadmap P0–P10, operations checklist §6 (keys → email/tax acceptance), display gate §7 |
+| [`docs/UPDATE.md`](docs/UPDATE.md) | Chronological changelog (every deployment recorded) |
+| [`docs/customizing.md`](docs/customizing.md) | Store customization surface — themes, tokens, config overrides |
+| [`docs/plans/`](docs/plans/) | Implementation plans + decision records (P5 shipping, P6 notifications, P7 tax, i18n) |
+| [`docs/go-live.md`](docs/go-live.md) | Pre-launch checklist — domain convergence, webhook/Turnstile alignment, cleanup |
+| [`docs/payment-provider-decision.md`](docs/payment-provider-decision.md) | Payment provider migration research (Stripe → PingPong / LianLian) |
 
 ## Cost
 

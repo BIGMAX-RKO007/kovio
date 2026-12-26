@@ -1,0 +1,114 @@
+{
+  "id": "ORDER_ID_1",
+  "intent": "CAPTURE",
+  "status": "COMPLETED",
+  "payment_source": {
+    "paypal": {
+      "email_address": "buyer@example.invalid",
+      "account_id": "ACCOUNT_ID_1",
+      "account_status": "VERIFIED",
+      "name": {
+        "given_name": "BUYER",
+        "surname": "TEST"
+      },
+      "address": {
+        "country_code": "US"
+      }
+    }
+  },
+  "purchase_units": [
+    {
+      "reference_id": "default",
+      "amount": {
+        "currency_code": "USD",
+        "value": "100.00",
+        "breakdown": {
+          "item_total": {
+            "currency_code": "USD",
+            "value": "100.00"
+          }
+        }
+      },
+      "payee": {
+        "email_address": "business@example.invalid",
+        "merchant_id": "MERCHANT_ID_1",
+        "display_data": {
+          "brand_name": "Kovio"
+        }
+      },
+      "payments": {
+        "captures": [
+          {
+            "id": "CAPTURE_ID_1",
+            "status": "COMPLETED",
+            "amount": {
+              "currency_code": "USD",
+              "value": "100.00"
+            },
+            "final_capture": true,
+            "seller_protection": {
+              "status": "ELIGIBLE",
+              "dispute_categories": [
+                "ITEM_NOT_RECEIVED",
+                "UNAUTHORIZED_TRANSACTION"
+              ]
+            },
+            "seller_receivable_breakdown": {
+              "gross_amount": {
+                "currency_code": "USD",
+                "value": "100.00"
+              },
+              "paypal_fee": {
+                "currency_code": "USD",
+                "value": "3.70"
+              },
+              "net_amount": {
+                "currency_code": "USD",
+                "value": "96.30"
+              }
+            },
+            "links": [
+              {
+                "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAPTURE_ID_1",
+                "rel": "self",
+                "method": "GET"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAPTURE_ID_1/refund",
+                "rel": "refund",
+                "method": "POST"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER_ID_1",
+                "rel": "up",
+                "method": "GET"
+              }
+            ],
+            "create_time": "2026-12-23T14:28:10Z",
+            "update_time": "2026-12-23T14:28:10Z"
+          }
+        ]
+      }
+    }
+  ],
+  "payer": {
+    "name": {
+      "given_name": "BUYER",
+      "surname": "TEST"
+    },
+    "email_address": "buyer@example.invalid",
+    "payer_id": "PAYER_ID_1",
+    "address": {
+      "country_code": "US"
+    }
+  },
+  "create_time": "2026-12-23T14:28:10Z",
+  "update_time": "2026-12-23T14:28:10Z",
+  "links": [
+    {
+      "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER_ID_1",
+      "rel": "self",
+      "method": "GET"
+    }
+  ]
+}

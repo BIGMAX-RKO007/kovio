@@ -1,0 +1,9 @@
+{
+  "first": {
+    "http_status": 201
+  },
+  "second": {
+    "http_status": 200
+  },
+  "same_order_id": true
+}

@@ -20,8 +20,8 @@ function run(bin, args) {
 
 try {
   const rendered = readFileSync(resolve(root, 'mcp/wrangler.template.jsonc'), 'utf8')
-    .replaceAll('__NAME__', 'minshop-check')
-    .replaceAll('__DB_NAME__', 'minshop-check-db')
+    .replaceAll('__NAME__', 'kovio-check')
+    .replaceAll('__DB_NAME__', 'kovio-check-db')
     .replaceAll('__DB_ID__', '00000000-0000-0000-0000-000000000000');
   writeFileSync(checkConfig, rendered);
 

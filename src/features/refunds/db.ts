@@ -202,7 +202,12 @@ export async function recordExternalRefund(
            FROM orders
           WHERE id = ?
             AND status IN ${REFUNDABLE_STATUSES}
-            AND provider_refunded_cents + external_refunded_cents + ? <= amount_total_cents
+            AND provider_refunded_cents + external_refunded_cents + ?
+                + COALESCE((
+                    SELECT SUM(amount_cents) FROM refunds pending
+                     WHERE pending.order_id = orders.id
+                       AND pending.kind = 'provider_api' AND pending.status = 'pending'
+                  ), 0) <= amount_total_cents
          ON CONFLICT(idempotency_key) DO NOTHING
          RETURNING id`,
       )
@@ -231,7 +236,12 @@ export async function recordExternalRefund(
                   THEN 'refunded' ELSE status END
           WHERE id = ?
             AND status IN ${REFUNDABLE_STATUSES}
-            AND provider_refunded_cents + external_refunded_cents + ? <= amount_total_cents
+            AND provider_refunded_cents + external_refunded_cents + ?
+                + COALESCE((
+                    SELECT SUM(amount_cents) FROM refunds pending
+                     WHERE pending.order_id = orders.id
+                       AND pending.kind = 'provider_api' AND pending.status = 'pending'
+                  ), 0) <= amount_total_cents
             AND EXISTS (
               SELECT 1 FROM refunds WHERE idempotency_key = ? AND status = 'pending'
             )
@@ -299,7 +309,7 @@ export type ProviderSyncResult =
  * Absolute, not additive: `provider_refunded_cents` becomes
  * MAX(current, incoming). A duplicate webhook, an out-of-order webhook, or a
  * manual sync of a total we already hold is therefore a harmless no-op, and a
- * minshop-initiated refund followed by its own `charge.refunded` counts once.
+ * Kovio-initiated refund followed by its own `charge.refunded` counts once.
  *
  * The ledger records only the DELTA the total advanced by, so refund history
  * sums to the provider component rather than double-counting it.
@@ -394,6 +404,23 @@ export async function syncProviderRefund(
           WHERE idempotency_key = ? AND status = 'pending'`,
       )
       .bind(idempotencyKey),
+
+    // A PayPal refund can be PENDING when the admin request returns. Once the
+    // provider's absolute total advances, close any local API claims with it so
+    // the order cannot say "refunded" while their ledger rows stay pending.
+    db
+      .prepare(
+        `UPDATE refunds SET status = 'canceled', updated_at = datetime('now')
+          WHERE order_id = ? AND provider = ? AND kind = 'provider_api' AND status = 'pending'
+            AND idempotency_key <> ?
+            AND EXISTS (
+              SELECT 1 FROM refunds synced
+               WHERE synced.idempotency_key = ? AND synced.status = 'succeeded'
+            )
+            AND (SELECT provider_refunded_cents FROM orders WHERE id = refunds.order_id)
+                >= (SELECT amount_total_cents - external_refunded_cents FROM orders WHERE id = refunds.order_id)`,
+      )
+      .bind(orderId, provider, idempotencyKey, idempotencyKey),
   ];
 
   const results = await batchWithRefundId<{ id: number }>(db, buildStatements);
@@ -418,7 +445,7 @@ export async function syncProviderRefund(
 
 /**
  * Correct a mistaken manual or demo entry. Moves no money — it only undoes
- * minshop bookkeeping, so it is refused for provider-authoritative rows whose
+ * Kovio bookkeeping, so it is refused for provider-authoritative rows whose
  * numbers belong to Stripe rather than to us.
  *
  * `reverses_refund_id` is UNIQUE, so the same entry can never be voided twice:
@@ -595,6 +622,165 @@ export async function openReviewIfOverRefunded(
   const reason = 'exceeds_order_total';
   await openRefundReview(db, orderId, reason);
   return reason;
+}
+
+/**
+ * Claim a pending provider-API refund BEFORE calling the provider. Used by rails
+ * whose refund response can be PENDING (PayPal): a crash or delayed settlement
+ * must not lose the intent, and the order total only advances once the provider
+ * confirms COMPLETED. Guarded on the refundable balance; idempotent by key.
+ */
+export async function claimProviderApiRefund(
+  db: D1Database,
+  input: {
+    orderId: number;
+    amountCents: number;
+    provider: string;
+    idempotencyKey: string;
+    reason?: string | null;
+    createdBy?: string | null;
+  },
+): Promise<
+  | { ok: true; refund: Refund }
+  | { ok: false; reason: 'duplicate' | 'insufficient_balance' | 'invalid_amount' | 'not_refundable' }
+> {
+  const { orderId, amountCents, provider, idempotencyKey, reason = null, createdBy = null } = input;
+  if (!Number.isInteger(amountCents) || amountCents <= 0) return { ok: false, reason: 'invalid_amount' };
+
+  const buildStatements = (publicId: string) => [
+    db
+      .prepare(
+        `INSERT INTO refunds (
+           public_id, order_id, kind, status, amount_cents, provider,
+           reason, created_by, idempotency_key, created_at, updated_at
+         )
+         SELECT ?, ?, 'provider_api', 'pending', ?, ?, ?, ?, ?, datetime('now'), datetime('now')
+           FROM orders
+          WHERE id = ? AND status IN ${REFUNDABLE_STATUSES}
+            AND amount_total_cents - provider_refunded_cents - external_refunded_cents
+                - COALESCE((
+                    SELECT SUM(amount_cents) FROM refunds pending
+                     WHERE pending.order_id = orders.id
+                       AND pending.kind = 'provider_api' AND pending.status = 'pending'
+                  ), 0) >= ?
+         ON CONFLICT(idempotency_key) DO UPDATE SET
+           status = 'pending',
+           amount_cents = excluded.amount_cents,
+           reason = excluded.reason,
+           created_by = excluded.created_by,
+           provider_refund_id = NULL,
+           updated_at = datetime('now')
+         WHERE refunds.status IN ('failed', 'canceled')
+         RETURNING id`,
+      )
+      .bind(
+        publicId, orderId, amountCents, provider, reason, createdBy, idempotencyKey,
+        orderId, amountCents,
+      ),
+  ];
+  const results = await batchWithRefundId<{ id: number }>(db, buildStatements);
+  if (results[0]?.results?.[0]) {
+    const refund = await findByIdempotencyKey(db, idempotencyKey);
+    return { ok: true, refund: refund! };
+  }
+  const existing = await findByIdempotencyKey(db, idempotencyKey);
+  if (existing) return { ok: false, reason: 'duplicate' };
+  const totals = await orderTotals(db, orderId);
+  if (!totals) return { ok: false, reason: 'not_refundable' };
+  return { ok: false, reason: 'insufficient_balance' };
+}
+
+/**
+ * Advance a claimed pending provider-API refund after the provider confirmed.
+ * The orders total and the ledger row move in one guarded batch; `cumulative`
+ * is the provider's absolute refunded total (so a delayed webhook carrying the
+ * same number is a no-op instead of a second refund).
+ */
+export async function advanceProviderApiRefund(
+  db: D1Database,
+  input: {
+    refundId: number;
+    idempotencyKey: string;
+    cumulativeRefundedCents: number;
+    providerRefundId?: string | null;
+  },
+): Promise<{
+  ok: boolean;
+  advanced: boolean;
+  fullyRefunded: boolean;
+  refund?: Refund;
+}> {
+  const { refundId, idempotencyKey, cumulativeRefundedCents, providerRefundId = null } = input;
+  const results = await db.batch<{ id: number; status: string }>([
+    db
+      .prepare(
+        `UPDATE refunds
+            SET amount_cents = MAX(0, ? - (
+                  SELECT provider_refunded_cents FROM orders WHERE id = refunds.order_id
+                )),
+                status = CASE
+                  WHEN (
+                    SELECT provider_refunded_cents FROM orders WHERE id = refunds.order_id
+                  ) >= ? THEN 'canceled'
+                  ELSE 'succeeded'
+                END,
+                provider_refund_id = COALESCE(?, provider_refund_id),
+                updated_at = datetime('now')
+          WHERE id = ? AND status = 'pending' AND idempotency_key = ?
+          RETURNING id, status`,
+      )
+      .bind(cumulativeRefundedCents, cumulativeRefundedCents, providerRefundId, refundId, idempotencyKey),
+    db
+      .prepare(
+        `UPDATE orders
+            SET provider_refunded_cents = MAX(provider_refunded_cents, ?),
+                status = CASE
+                  WHEN MAX(provider_refunded_cents, ?) + external_refunded_cents
+                       >= amount_total_cents
+                  THEN 'refunded' ELSE status END
+          WHERE id = (SELECT order_id FROM refunds WHERE id = ?)
+            AND provider_refunded_cents < ?
+            AND EXISTS (
+              SELECT 1 FROM refunds
+               WHERE id = ? AND status = 'succeeded' AND idempotency_key = ?
+            )
+          RETURNING id`,
+      )
+      .bind(
+        cumulativeRefundedCents, cumulativeRefundedCents, refundId, cumulativeRefundedCents,
+        refundId, idempotencyKey,
+      ),
+  ]);
+  const claimed = results[0]?.results?.[0];
+  if (!claimed) return { ok: false, advanced: false, fullyRefunded: false };
+  const refund = await db
+    .prepare('SELECT * FROM refunds WHERE id = ?')
+    .bind(refundId)
+    .first<Refund>();
+  const totals = await orderTotals(db, refund?.order_id ?? 0);
+  const fullyRefunded = (totals?.refunded_cents ?? 0) >= (totals?.amount_total_cents ?? 0);
+  if (claimed.status !== 'succeeded') {
+    // The provider webhook won the race and already advanced the order. Cancel
+    // this claim instead of adding a second successful ledger row or notice.
+    return { ok: true, advanced: false, fullyRefunded };
+  }
+  return {
+    ok: true,
+    advanced: true,
+    fullyRefunded,
+    refund: refund ?? undefined,
+  };
+}
+
+/** Mark a failed provider refund attempt so the merchant can see and retry it. */
+export async function failProviderApiRefund(
+  db: D1Database,
+  refundId: number,
+): Promise<void> {
+  await db
+    .prepare("UPDATE refunds SET status = 'failed', updated_at = datetime('now') WHERE id = ? AND status = 'pending'")
+    .bind(refundId)
+    .run();
 }
 
 export async function acknowledgeRefundReview(

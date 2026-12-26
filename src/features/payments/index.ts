@@ -7,6 +7,7 @@ import { createLightningProvider } from './lightning-provider';
 import { getLightningBackend } from './lightning';
 import { createOpenNodeProvider } from './opennode';
 import { createDemoProvider } from './demo';
+import { createPayPalProvider } from './paypal';
 import { getSecret, vaultReady } from '../secrets/store';
 
 export type { PaymentProvider } from './provider';
@@ -16,17 +17,24 @@ export {
   RESERVATION_EXPIRY_GRACE_SECONDS,
 } from './provider';
 export { DEMO_CHECKOUT_TTL_SECONDS } from './demo';
+export { PAYPAL_CHECKOUT_TTL_SECONDS } from './paypal';
 
 // 'demo' is a first-class method — a simulated checkout that's ALWAYS offered
 // (records a real, demo-tagged order). The real rails work only when configured.
-export type PaymentMethod = 'stripe' | 'lightning' | 'opennode' | 'demo';
-const ALL_METHODS: PaymentMethod[] = ['stripe', 'lightning', 'opennode'];
+export type PaymentMethod = 'stripe' | 'lightning' | 'opennode' | 'paypal' | 'demo';
+const ALL_METHODS: PaymentMethod[] = ['stripe', 'lightning', 'opennode', 'paypal'];
 // The buttons always presented at checkout. Each real rail works if configured,
 // else its button leads to setup instructions; demo always works.
 const OFFERED: PaymentMethod[] = ['stripe', 'lightning', 'demo'];
 
 export function isPaymentMethod(value: string): value is PaymentMethod {
-  return value === 'stripe' || value === 'lightning' || value === 'opennode' || value === 'demo';
+  return (
+    value === 'stripe' ||
+    value === 'lightning' ||
+    value === 'opennode' ||
+    value === 'paypal' ||
+    value === 'demo'
+  );
 }
 
 /**
@@ -51,6 +59,12 @@ export function isMethodAvailable(
       return settings.lightningBackend === 'lnbits'
         ? !!settings.lnbitsUrl && has('lnbits_api_key')
         : !!settings.phoenixdUrl && has('phoenixd_password');
+    case 'paypal':
+      return (
+        has('paypal_client_id') &&
+        has('paypal_client_secret') &&
+        has('paypal_webhook_id')
+      );
     case 'demo':
       return true; // demo is always usable
   }
@@ -131,6 +145,22 @@ export async function getPaymentProvider(method?: PaymentMethod): Promise<Paymen
       const key = await getSecret(env.DB, 'opennode_api_key');
       if (!key) throw new Error('OpenNode is not configured.');
       return createOpenNodeProvider(env.DB, key, settings.opennodeApiUrl ?? undefined);
+    }
+    case 'paypal': {
+      const [clientId, clientSecret, webhookId] = await Promise.all([
+        getSecret(env.DB, 'paypal_client_id'),
+        getSecret(env.DB, 'paypal_client_secret'),
+        getSecret(env.DB, 'paypal_webhook_id'),
+      ]);
+      if (!clientId || !clientSecret || !webhookId) throw new Error('PayPal is not fully configured.');
+      return createPayPalProvider({
+        db: env.DB,
+        clientId,
+        clientSecret,
+        webhookId,
+        mode: settings.paypalMode,
+        baseUrlOverride: settings.paypalApiBaseUrl,
+      });
     }
     case 'stripe':
     default: {

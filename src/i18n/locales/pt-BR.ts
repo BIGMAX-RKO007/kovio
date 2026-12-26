@@ -110,6 +110,7 @@ const messages = {
   "store.payment.card_label": "Cartão",
   "store.payment.lightning_label": "Lightning",
   "store.payment.bitcoin_label": "Bitcoin",
+  "store.payment.paypal_label": "PayPal",
   "store.payment.demo_order": "Realizar pedido de demonstração",
   "store.payment.demo_note_submit": "Nenhum cartão foi cobrado. Submeter coloca um pedido real com a tag “demo” para que você possa ver o fluxo completo.",
   "store.payment.setup": "Configurar",

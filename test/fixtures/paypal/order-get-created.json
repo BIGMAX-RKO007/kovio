@@ -1,0 +1,50 @@
+{
+  "id": "ORDER_ID_7",
+  "intent": "CAPTURE",
+  "status": "CREATED",
+  "purchase_units": [
+    {
+      "reference_id": "default",
+      "amount": {
+        "currency_code": "JPY",
+        "value": "1000",
+        "breakdown": {
+          "item_total": {
+            "currency_code": "JPY",
+            "value": "1000"
+          }
+        }
+      },
+      "payee": {
+        "email_address": "business@example.invalid",
+        "merchant_id": "MERCHANT_ID_1",
+        "display_data": {
+          "brand_name": "Kovio"
+        }
+      }
+    }
+  ],
+  "create_time": "2026-12-23T14:10:39Z",
+  "links": [
+    {
+      "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER_ID_7",
+      "rel": "self",
+      "method": "GET"
+    },
+    {
+      "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER_ID_7",
+      "rel": "approve",
+      "method": "GET"
+    },
+    {
+      "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER_ID_7",
+      "rel": "update",
+      "method": "PATCH"
+    },
+    {
+      "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER_ID_7/capture",
+      "rel": "capture",
+      "method": "POST"
+    }
+  ]
+}

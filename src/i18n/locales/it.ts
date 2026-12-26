@@ -109,6 +109,7 @@ const messages = {
   "store.payment.card_label": "Card",
   "store.payment.lightning_label": "Lightning",
   "store.payment.bitcoin_label": "Bitcoin",
+  "store.payment.paypal_label": "PayPal",
   "store.payment.demo_order": "Effettua un ordine demo",
   "store.payment.demo_note_submit": "Non viene addebitata alcuna carta. Invia un ordine reale etichettato 'demo' per poter visualizzare il flusso completo.",
   "store.payment.setup": "Configurazione",

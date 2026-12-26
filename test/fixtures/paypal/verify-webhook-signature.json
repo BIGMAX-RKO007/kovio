@@ -1,0 +1,29 @@
+{
+  "generated_at": "2026-12-23T14:30:37.158Z",
+  "event_type": "PAYMENT.CAPTURE.COMPLETED",
+  "event_id": "EVENT_ID_2",
+  "valid": {
+    "status": 200,
+    "body": {
+      "verification_status": "SUCCESS"
+    }
+  },
+  "tampered_body": {
+    "status": 200,
+    "body": {
+      "verification_status": "FAILURE"
+    }
+  },
+  "tampered_header": {
+    "status": 200,
+    "body": {
+      "verification_status": "FAILURE"
+    }
+  },
+  "wrong_webhook_id": {
+    "status": 200,
+    "body": {
+      "verification_status": "FAILURE"
+    }
+  }
+}

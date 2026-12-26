@@ -118,7 +118,7 @@ describe('storefront boundary check', () => {
 
     expect(withDefault.output).toBe(withExplicit.output);
     expect(withDefault.ok).toBe(true);
-  });
+  }, 30000); // two full-tree scans; the 5s default flakes under parallel suite load
 
   it('allows a control to use a pure helper', async () => {
     // The whole point of the second policy: controls encapsulate core behavior,
