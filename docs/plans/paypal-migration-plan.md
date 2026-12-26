@@ -256,6 +256,8 @@
 6. **观察期**（建议 1–2 周）：关注 Worker 日志中 PayPal 验签/捕获失败、对账清扫、unmatched 退款事件；期间后台可随时把默认渠道切回 Stripe 或停用 PayPal（`payment_methods_disabled`）。
 7. **停用 Stripe**：观察期无问题后，后台关闭 Stripe 渠道（或直接进入 B6 清理）。
 
+> **B5 执行记录（2026-12-26）**：生产已部署 B3+B4（部署时间晚于 `8ab32d4` 提交）；`shop.fanxiao.link/api/checkout` 仅暴露 `stripe` + `demo`，默认 Stripe。第 2 步已完成：`payment_methods_disabled` 已先行写入 `paypal`（三密钥尚未保存时即可禁用，后台 `toggle_payment` 同样放行此顺序）→ 买家端不会出现 sandbox 收银台按钮；且 webhook 路由只查 `isMethodAvailable`、不查禁用列表，受控窗口内在途单的 webhook 仍可达。剩余阻塞仅第 1 步三密钥 + sandbox webhook 注册（须由店主在后台/PayPal Dashboard 操作并触发保存时探活）。每道门禁前跑 `node scripts/paypal-b5-preflight.mjs`（`--phase live` 为切 live 前、`--allow-enabled` 为受控窗口），全绿才进下一步；预检只读、只报密钥存在性、不打印值。**Sandbox 受控验证已完成（2026-12-27 JST）**：sandbox 三件套+webhook（7 事件；`CHECKOUT.PAYMENT-APPROVAL.REVERSED` 新版后台已不上架，由 cron 到期释放兜底）已配置，短时窗口实付 $17.00 一笔全链路通过——APPROVED capture + CAPTURE.COMPLETED 双 webhook 200、订单 `paid`（`provider_payment_id` 有值）、后台全额退款单行账本 `succeeded`（无与 webhook 并发的重复行）、订单 `refunded`；商家号自付被 PayPal 拒（`CANNOT_PAY_YOURSELF`）的误操作单 pending 留待 cron 到期清扫。验证后 PayPal 已恢复禁用、默认仍 Stripe。切 live 前需：部署探活 `btoa` 防护修复（非 Latin1 粘贴输入不再 500，本地已修+单测，未部署）→ live 门禁预检 → 企业账户三件套原子切换 + live webhook 测试事件 → 再开窗口真实小额单+退款。
+
 **回滚**：B1–B5 期间任一环节出问题，后台把默认渠道切回 Stripe / 停用 PayPal 即可，无需回滚代码；B6 清理前先确认无在途 Stripe 订单。
 
 ---
