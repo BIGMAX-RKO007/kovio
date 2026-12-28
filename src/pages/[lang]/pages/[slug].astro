@@ -4,6 +4,9 @@ import Layout from '../../../layouts/Layout.astro';
 import ContentPage from '#theme/ContentPage.astro';
 import { getConfig } from '../../../config.ts';
 import { getPublishedPageBySlug } from '../../../features/pages/db.ts';
+import { listTranslations } from '../../../features/translations/db.ts';
+import { applyTranslations } from '../../../features/translations/apply.ts';
+import { translatableFields } from '../../../features/translations/settings.ts';
 import { pageImageDimensions } from '../../../features/media/db.ts';
 import { renderMarkdown, markdownExcerpt } from '../../../features/pages/markdown.ts';
 import { normalizePageLayout, pageLayoutStyle } from '../../../features/pages/layouts.ts';
@@ -29,17 +32,23 @@ if (!page) {
 
 // One indexed read, on an edge-cached route, so body images can carry their
 // intrinsic size and stop shifting the layout when they load.
+// Published per-locale overrides (title/body) win over the English source;
+// missing or draft translations fall back to the page row itself.
+const translations = await listTranslations(env.DB, 'page', [page.id], locale);
+const localized =
+  applyTranslations([page], (p) => p.id, translatableFields('page'), translations)[0] ?? page;
+
 const dimensions = await pageImageDimensions(env.DB, page.id);
-const html = renderMarkdown(page.body_markdown, {
+const html = renderMarkdown(localized.body_markdown, {
   baseUrl: getConfig().images.baseUrl,
   dimensions,
 });
-const description = markdownExcerpt(page.body_markdown);
+const description = markdownExcerpt(localized.body_markdown);
 const layout = normalizePageLayout(page.layout);
 ---
 
-<Layout title={page.title} description={description}>
+<Layout title={localized.title} description={description}>
   <ContentPage
-    model={{ title: page.title, html, layout, layoutStyle: pageLayoutStyle(layout) }}
+    model={{ title: localized.title, html, layout, layoutStyle: pageLayoutStyle(layout) }}
   />
 </Layout>

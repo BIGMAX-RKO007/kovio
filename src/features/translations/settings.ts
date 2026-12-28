@@ -12,6 +12,8 @@ export const TRANSLATABLE_FIELDS = {
   // Source columns on `products` / `menu_items` (not the model-side names).
   product: ['name', 'description'],
   menu_item: ['label'],
+  // Source columns on `pages`; legal/policy pages are the motivating case.
+  page: ['title', 'body_markdown'],
 } as const;
 
 export type TranslatableReference = keyof typeof TRANSLATABLE_FIELDS;

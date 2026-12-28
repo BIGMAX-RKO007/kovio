@@ -3,6 +3,9 @@ import { env } from 'cloudflare:workers';
 import AdminLayout from '../../../../layouts/AdminLayout.astro';
 import MediaPicker from '../../../../features/media/MediaPicker.astro';
 import { getPageByPublicId } from '../../../../features/pages/db';
+import TranslationForm from '../../../../features/translations/TranslationForm.astro';
+import { listAllTranslations } from '../../../../features/translations/db';
+import { translatableFields } from '../../../../features/translations/settings';
 import {
   PAGE_LAYOUT_OPTIONS,
   normalizePageLayout,
@@ -17,6 +20,8 @@ if (!page) return new Response('Not found', { status: 404 });
 const error = Astro.url.searchParams.get('error');
 const warning = Astro.url.searchParams.get('warning');
 const saved = Astro.url.searchParams.has('saved');
+const savedLocale = Astro.url.searchParams.get('saved');
+const translations = await listAllTranslations(env.DB, 'page', page.id);
 const currentLayout = normalizePageLayout(page.layout);
 
 // Shown only while the body is empty. Doubles as the Markdown cheat sheet for a
@@ -272,6 +277,15 @@ const tools = [
       </span>
     </div>
   </form>
+  <TranslationForm
+    reference="page"
+    referenceId={page.public_id ?? ''}
+    fields={translatableFields('page')}
+    source={{ title: page.title, body_markdown: page.body_markdown }}
+    current={Object.fromEntries(translations)}
+    back={`/admin/pages/${page.public_id}/edit`}
+    saved={savedLocale}
+  />
 </AdminLayout>
 
 <script>
