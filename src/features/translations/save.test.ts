@@ -77,6 +77,19 @@ describe('parseTranslationSubmit', () => {
     expect(result.data.fields).toEqual({ name: 'Caneca', description: 'Uma caneca.' });
   });
 
+  it('accepts page title + body_markdown and drops other fields', () => {
+    const result = parseTranslationSubmit({
+      reference: 'page',
+      locale: 'ja',
+      values: { title: 'プライバシー', body_markdown: '本文です。', slug: 'DROP-ME' },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.reference).toBe('page');
+    expect(result.data.empty).toBe(false);
+    expect(result.data.fields).toEqual({ title: 'プライバシー', body_markdown: '本文です。' });
+  });
+
   it('marks a partially filled product as not empty', () => {
     const result = parseTranslationSubmit({
       reference: 'product',

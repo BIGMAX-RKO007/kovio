@@ -4,6 +4,7 @@ import { parseTranslationSubmit } from '../../../features/translations/save';
 import { upsertTranslation, deleteTranslation } from '../../../features/translations/db';
 import { getCategoryByPublicId } from '../../../features/categories/db';
 import { getProductByPublicId } from '../../../features/products/db';
+import { getPageByPublicId } from '../../../features/pages/db';
 import { CACHE_TAG } from '../../../features/cache/tags';
 import { purgeCacheTags } from '../../../features/cache/purge';
 
@@ -25,6 +26,10 @@ async function resolveRowId(reference: string, publicId: string): Promise<number
   if (reference === 'product') {
     const product = await getProductByPublicId(env.DB, publicId);
     return product ? product.id : null;
+  }
+  if (reference === 'page') {
+    const page = await getPageByPublicId(env.DB, publicId);
+    return page ? page.id : null;
   }
   return null;
 }
@@ -72,6 +77,9 @@ export const POST: APIRoute = async ({ request, redirect }) => {
   // Localized names appear in list cards and detail pages.
   if (parsed.data.reference === 'product') {
     await purgeCacheTags([CACHE_TAG.catalog, CACHE_TAG.product(publicId)]);
+  } else if (parsed.data.reference === 'page') {
+    // Public pages render inside the cached shell (layout + footer).
+    await purgeCacheTags([CACHE_TAG.catalog, CACHE_TAG.shell]);
   } else {
     await purgeCacheTags([CACHE_TAG.catalog]);
   }

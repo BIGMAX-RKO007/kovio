@@ -10,7 +10,7 @@
  *   npm run translate:content -- --type all --apply
  *
  * Options:
- *   --type category|product|all   entity to translate (default: all)
+ *   --type category|product|page|all   entity to translate (default: all)
  *   --base <url>                  OpenAI-compatible base (env KOVIO_AI_BASE)
  *   --key <key>                   API key (env KOVIO_AI_KEY)
  *   --model <name>                model alias (env KOVIO_AI_MODEL, default local-heavy)
@@ -57,10 +57,15 @@ const ENTITIES = {
     fields: ['name', 'description'],
     slug: 'product',
   },
+  page: {
+    sql: 'SELECT id, title, body_markdown FROM pages WHERE published = 1 ORDER BY id',
+    fields: ['title', 'body_markdown'],
+    slug: 'page',
+  },
 };
 
-if (!['category', 'product', 'all'].includes(type)) {
-  console.error(`Unknown --type "${type}". Use category, product, or all.`);
+if (!['category', 'product', 'page', 'all'].includes(type)) {
+  console.error(`Unknown --type "${type}". Use category, product, page, or all.`);
   process.exit(1);
 }
 
